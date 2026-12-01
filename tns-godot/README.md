@@ -123,17 +123,27 @@ Each kind of tile has its own texture on the graphics card. `HeightLayers`, `Cov
 can hold, at 128 KB, 64 KB, 256 KB, 64 KB and 256 KB a tile. Every tile is resampled from its
 file's 257 by 257 points to 256 by 256 as it loads, keeping the edges exact. That's because the
 graphics card pads a layer 257 wide up to the next size, which was costing about 100 MB. The
-numbers are set to the most any test view needs, plus a quarter, for about 410 MB in all, and the
-screenshot test fails if a view ever needs more.
+numbers are set to the most any test view needs at 2560 by 1440, plus a third, for about 760 MB
+in all (832, 960, 1056, 1024 and 928 tiles), and the screenshot test fails if a view ever needs
+more. A graphics card allows at most 2,048 tiles in one of these textures.
 
-Which tiles get drawn depends on the view, not the screen. The game measures the window in its
-fixed 1600 by 900 frame (`window/size` in project.godot), so 1080p and 1440p load the same tiles
-and show the same area; a bigger screen just draws them larger.
+**How sharp the distant views are.** The game lays its window out in a fixed 1600 by 900 frame
+(`window/size` in project.godot), so 1080p and 1440p show the same area. Tiles used to be chosen
+in that frame too, which meant that on a 2560 by 1440 screen each point of a tile could be
+stretched over up to 1.6 screen pixels: fully zoomed out, the map looked softer than the Blue
+Marble picture it was made from. Now, for the distant views (tiles up to level 6),
+`SharpOnBigScreens` on the Terrain node chooses tiles by the screen's real pixels, so no point is
+stretched over more than one pixel. Fully zoomed out, that means level 3 instead of level 2;
+at continent zoom, about twice as many tiles (593 instead of 281). From the switch to level 7 on,
+tiles are chosen as before (`SharpScreenMaxLevel`), which keeps the close-up views as fast as they
+were and the land cover within the texture limit. `--frame-tiles` with the screenshot test uses
+the old way, to compare (`docs/sharp_distant_views/before_after.png`).
 
 **Memory.** Run the screenshot test with `--memory-report` and it prints the game's memory use and
 graphics card time at a world view, a country view and a close view. Add `--no-msaa`, `--msaa2` or
-`--msaa4` to compare anti-aliasing. Graphics memory comes to about 790 MB at 2560 by 1440 (787 MB on
-2026-11-19), of which 410 MB is tiles and about 25 MB the ground textures. An earlier measurement
+`--msaa4` to compare anti-aliasing. Graphics memory comes to about 1,130 MB at 2560 by 1440 (1,134 MB
+on 2026-11-30), of which about 760 MB is tiles and about 25 MB the ground textures; it was 787 MB
+before the distant views were made sharper on big screens. An earlier measurement
 gave 706 MB; on 2026-11-18 the old and new packs both measured 753 MB, so the packs aren't the
 difference, and the cause isn't known. RAM use is about 420 MB. Anti-aliasing is 2x MSAA, because
 4x looked the same and cost 60 MB more.
@@ -160,7 +170,7 @@ jumping to a new place (164 ms to load it, against 224 ms), 36% fewer while pann
 and during a quick zoom from 4,000 km down to 150 km only 4 to 8% of the tiles waited on a blurrier
 stand-in, against 10 to 25% at full detail. The main thing you'd notice is that flat open ground,
 like the Kazakh steppe or the Sahara, has slightly softer colour mottling from a distance
-(`docs/fast_loading.png`).
+(`docs/fast_loading/fast_loading.png`).
 
 **Checking how fast tiles load.** `--load-test` with the screenshot test jumps to seven places far
 apart and times how long each takes to load completely, then pans at the closest and a country
@@ -169,6 +179,14 @@ often a tile had to be drawn from a coarser stand-in because its own hadn't arri
 tiles were read, and for each kind of tile how long reading, decoding and waiting took. On
 2026-11-24 a new place loaded in about 0.2 seconds, and while panning a screen's width every
 second, under 1% of tiles were ever waiting.
+
+`--load-distant` instead jumps to seven distant views (the whole world, the Pacific, Europe,
+Africa, South America, China and Canada) and prints how long each takes to fill in and the slowest
+frame while it does. On 2026-11-30 at 2560 by 1440 a new distant view filled in in about half a
+second on average (Europe from 6,000 km took just under a second), and no frame took longer than
+31 ms. How many tiles load at once is set by `MaxLoadsInFlight` and `MaxDecodingAllKinds` in
+`src/Map/Terrain/TerrainTileCache.cs`, and how many go to the graphics card each frame by
+`MaxUploadsPerFrame` and `UploadBudgetMs` in `TerrainRenderer.cs`.
 
 **Checking for holes when tilted.** `--tilt-sweep` with the screenshot test tilts the camera
 sideways and up in five places (mountains and plains) at four zooms, and checks a grid of spots
@@ -212,7 +230,7 @@ the world (deltas, deserts, forests, fjords, ice) into `surface_tour.png`, so yo
 ground everywhere after a bake.
 
 **Seeing what each pack adds.** "The packs" in `docs/terrain.md` describes what each of the five
-holds and what it's made from, and "How the packs are combined" explains how the shader puts them
+holds and what it's made from, and "How the packs were combined" explains how the shader puts them
 together. To see what one adds, leave it out of the screenshot test with `--no-cover` (the land
 cover), `--no-detail` (the detail), `--no-distant-colour` (replaces the land's distant colour with
 grey) or `--no-relief` (the slope shading). Combine it with `--views=Name:lat:lon:km` to pick the

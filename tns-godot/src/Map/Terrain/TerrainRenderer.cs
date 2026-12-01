@@ -27,14 +27,38 @@ public partial class TerrainRenderer : Node3D
     [Export] public ShaderMaterial Material;
     /// <summary>A tile is split into four when it would appear larger than this on screen.</summary>
     [Export] public double TilePixels = 256.0;
+
+    /// <summary>
+    /// Judge tile sizes in the screen's real pixels. The game lays its window out in a fixed
+    /// 1600 x 900 frame, so on a 2560 x 1440 screen everything is drawn 1.6 times larger than that
+    /// frame. Measured in the frame, a tile's 256 points could be stretched over up to 410 real
+    /// pixels, which looks soft, most of all fully zoomed out. Measured in real pixels, a tile
+    /// is split before any of its points covers more than one pixel: sharper on big screens, at
+    /// the cost of more tiles. False measures in the 1600 x 900 frame, as before.
+    /// </summary>
+    [Export] public bool SharpOnBigScreens = true;
+
+    /// <summary>
+    /// SharpOnBigScreens only applies to tiles coarser than this level: the distant views, drawn from
+    /// the colour, detail and coarse heights, which is where the softness showed. Close-up tiles
+    /// (from the switch to level 7 on) are chosen as before, which keeps the land cover within the 2,048 layers a
+    /// graphics card allows in one texture and the close-up views as fast as they were.
+    /// </summary>
+    [Export] public int SharpScreenMaxLevel = 6;
     /// <summary>How many tiles of each kind can be held on the graphics card at once.</summary>
-    [Export] public int HeightLayers = 448;
-    [Export] public int CoverLayers = 800;
-    [Export] public int ColourLayers = 512;
-    [Export] public int WaterLayers = 512;
-    [Export] public int DetailLayers = 512;
-    [Export] public int MaxUploadsPerFrame = 6;
-    [Export] public int MaxTilesDrawn = 600;
+    [Export] public int HeightLayers = 832;
+    [Export] public int CoverLayers = 960;
+    [Export] public int ColourLayers = 1056;
+    [Export] public int WaterLayers = 1024;
+    [Export] public int DetailLayers = 928;
+    /// <summary>
+    /// Most tiles of each kind sent to the graphics card in one frame, and the time all kinds
+    /// together may spend on it each frame (UploadBudgetMs). The time budget keeps a burst of
+    /// arriving tiles from causing a stutter; the count only caps the extreme.
+    /// </summary>
+    [Export] public int MaxUploadsPerFrame = 48;
+    [Export] public double UploadBudgetMs = 4.0;
+    [Export] public int MaxTilesDrawn = 1200;
     /// <summary>
     /// Tiles deeper than this level are not used even where they exist. Lower it to see what
     /// each level adds, or as a low-detail setting for weak machines.
@@ -455,9 +479,11 @@ public partial class TerrainRenderer : Node3D
     {
         if (_view == null) return;
         _frame++;
+        long deadline = System.Diagnostics.Stopwatch.GetTimestamp()
+                        + (long)(UploadBudgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
         foreach (Layer layer in _layers)
         {
-            layer.Cache.Upload(_frame, MaxUploadsPerFrame);
+            layer.Cache.Upload(_frame, MaxUploadsPerFrame, deadline);
             layer.InUse.Clear();
         }
 
@@ -587,8 +613,13 @@ public partial class TerrainRenderer : Node3D
         return _pool[index];
     }
 
+    /// <summary>Real screen pixels per pixel of the 1600 x 900 frame (1 when SharpOnBigScreens is off).</summary>
+    private double _screenScale = 1.0;
+
     private void SelectTiles()
     {
+        Vector2 frame = GetViewport().GetVisibleRect().Size;
+        _screenScale = SharpOnBigScreens && frame.Y > 0 ? GetWindow().Size.Y / (double)frame.Y : 1.0;
         _selected.Clear();
         _stack.Clear();
         _stack.Push(new TileId(0, 0, 0));
@@ -723,7 +754,7 @@ public partial class TerrainRenderer : Node3D
 
         if (!visible) return false;
         double tileKm = id.SizeDeg * 111.19;
-        pixels = tileKm / Math.Max(nearest, 1e-3) * _view.PixelsPerUnitAtDistanceOne;
+        pixels = tileKm / Math.Max(nearest, 1e-3) * _view.PixelsPerUnitAtDistanceOne * (id.Level < SharpScreenMaxLevel ? _screenScale : 1.0);
         return true;
     }
 

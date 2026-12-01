@@ -19,7 +19,17 @@ namespace Tns.Map.Terrain;
 /// </summary>
 public sealed class TerrainTileCache
 {
-    private const int MaxLoadsInFlight = 8;
+    /// <summary>How many tiles of this kind can be read and decoded at once, on worker threads.</summary>
+    public static int MaxLoadsInFlight = 24;
+
+    /// <summary>
+    /// How many tiles of all kinds together may be decoding at once. With no overall cap, up to
+    /// 120 decodes (24 for each of five kinds) competed with the game and frames slowed to 37 ms
+    /// while a view loaded. At 40 a new distant view took 461 ms on average and the slowest frame
+    /// was 31 ms. Lower caps gave smoother frames but slower loads: 24 took 614 ms, 12 took 900 ms.
+    /// </summary>
+    public static int MaxDecodingAllKinds = 40;
+    private static int _decodingAllKinds;
 
     private sealed class Entry
     {
@@ -101,6 +111,7 @@ public sealed class TerrainTileCache
     {
         if (_entries.ContainsKey(id) || _loading.Contains(id)) return true;
         if (_inFlight >= MaxLoadsInFlight) return false;
+        if (Volatile.Read(ref _decodingAllKinds) >= MaxDecodingAllKinds) return false;
         string path = _packs.PathOf(id);
         if (path == null) return true;
 
@@ -108,6 +119,7 @@ public sealed class TerrainTileCache
         long asked0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _askedAt[id] = asked0;
         Interlocked.Increment(ref _inFlight);
+        Interlocked.Increment(ref _decodingAllKinds);
         Task.Run(() =>
         {
             byte[] pixels = null;
@@ -129,16 +141,19 @@ public sealed class TerrainTileCache
                 pixels = null;
             }
 
+            Interlocked.Decrement(ref _decodingAllKinds);
             _decoded.Enqueue((id, pixels));
         });
         return true;
     }
 
     /// <summary>Moves finished loads onto the graphics card. Call once a frame from the main thread.</summary>
-    public void Upload(long frame, int maxUploads)
+    /// <param name="deadline">Stopwatch timestamp to stop at; at least one tile is uploaded first.</param>
+    public void Upload(long frame, int maxUploads, long deadline = long.MaxValue)
     {
         for (int i = 0; i < maxUploads && _decoded.TryPeek(out var item); i++)
         {
+            if (i > 0 && System.Diagnostics.Stopwatch.GetTimestamp() > deadline) return;
             int layer = -1;
             if (item.Pixels != null)
             {

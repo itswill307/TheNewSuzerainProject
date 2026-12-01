@@ -50,6 +50,7 @@ public partial class CaptureRunner : Node
             if (arg == "--no-distant-colour") Map.Terrain.Material.SetShaderParameter("show_distant_colour", false);
             if (arg == "--no-ground-textures") Map.Terrain.ShowGroundTextures = false;
             if (arg == "--fast-loading") Map.Terrain.FastLoading = true;
+            if (arg == "--frame-tiles") Map.Terrain.SharpOnBigScreens = false;
             if (arg == "--ground-plain") Map.Terrain.Material.SetShaderParameter("ground_hexagons", false);
             if (arg.StartsWith("--cover-sharpness=") && float.TryParse(arg["--cover-sharpness=".Length..],
                     System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float coverSharpness))
@@ -283,6 +284,10 @@ public partial class CaptureRunner : Node
     {
         var jumps = new[] { ("Alps", 46.5, 10.0, 150.0), ("Himalaya", 28.0, 86.0, 150.0), ("Amazon", -3.0, -62.0, 150.0),
             ("Iowa", 42.0, -94.0, 150.0), ("Sahara", 25.0, 5.0, 300.0), ("Japan", 36.0, 138.0, 300.0), ("Andes", -20.0, -68.0, 600.0) };
+        // -- --load-distant: jumps to the distant views instead (world, globe, continent, country).
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--load-distant") >= 0)
+            jumps = new[] { ("World", 20.0, 15.0, 20000.0), ("Pacific globe", 0.0, -150.0, 9000.0), ("Europe", 48.0, 10.0, 6000.0),
+                ("Africa", 0.0, 20.0, 6000.0), ("South America", -15.0, -60.0, 6000.0), ("China", 33.0, 105.0, 2000.0), ("Canada", 55.0, -100.0, 2000.0) };
         foreach (var layer in Map.Terrain.Layers) layer.Cache.ResetTimes();
         double totalSettle = 0.0;
         foreach (var (name, lat, lon, km) in jumps)
@@ -290,10 +295,11 @@ public partial class CaptureRunner : Node
             Map.SetView(lat, lon, km);
             ulong start = Time.GetTicksMsec();
             int frames = 0;
-            do { Map.Apply(); await NextFrame(); frames++; } while (!Map.Terrain.Settled && Time.GetTicksMsec() - start < 15000);
+            double slowest = 0; ulong last = Time.GetTicksUsec();
+            do { Map.Apply(); await NextFrame(); frames++; ulong now = Time.GetTicksUsec(); slowest = Math.Max(slowest, (now - last) / 1000.0); last = now; } while (!Map.Terrain.Settled && Time.GetTicksMsec() - start < 15000);
             double ms = Time.GetTicksMsec() - start;
             totalSettle += ms;
-            GD.Print($"LOAD jump {name,-9} {km,4:0} km: all tiles in after {ms,5:0} ms ({frames} frames), {Map.Terrain.TilesDrawn} tiles drawn");
+            GD.Print($"LOAD jump {name,-9} {km,4:0} km: all tiles in after {ms,5:0} ms ({frames} frames), {Map.Terrain.TilesDrawn} tiles drawn, slowest frame {slowest:0} ms");
             GD.Print("LOAD   threads " + System.Threading.ThreadPool.ThreadCount + ", pending work " + System.Threading.ThreadPool.PendingWorkItemCount + ", " + string.Join(", ", Map.Terrain.Layers.Select(l => $"{l.Name} in flight {l.Cache.InFlight}, waiting {l.Cache.WaitingForUpload}, loaded {l.Cache.LoadedTiles}")));
         }
 
