@@ -24,16 +24,14 @@ VS Code, Obsidian and so on). The parts about baking are written for Windows.
 
 ## Running
 
-The baked terrain the map is drawn from (2.7 GB, over 250,000 files) isn't in git, because it's
-far too big. It's attached to a GitHub release instead. After cloning, get it once:
+Download the map you want to install from GitHub Releases. Each ZIP contains its pack's folder.
 
-1. On the repository's GitHub page, open **Releases** and pick the newest `terrain-<date>` release
-   (for example [terrain-2026-11-24](https://github.com/itswill307/TheNewSuzerainProject/releases/tag/terrain-2026-11-24)).
-2. Download its five zips: `terrain.zip`, `cover.zip`, `water.zip`, `surface.zip` and
-   `detail.zip` (2.7 GB in all).
-3. Unzip each one into `tns-godot/data/base`. Each zip holds its pack's folder, so you end up with
-   `data/base/terrain`, `data/base/cover` and so on. The release's `packs.txt` lists how many files
-   each pack should have, if you want to check nothing went missing.
+- **Selective Sentinel-2.** Download `colour.zip`, `cover.zip`, `ground.zip`, `terrain.zip` and
+  `water.zip`. Extract them into `tns-godot/data/sentinel2_selective_level8`.
+  [Selective Sentinel-2 release](https://github.com/itswill307/TheNewSuzerainProject/releases/tag/sentinel2-selective-2026-12-06)
+- **Satellite comparison.** Download `terrain.zip`, `cover.zip`, `water.zip`, `surface.zip`,
+  `detail.zip` and `ground.zip` from the newest `terrain-<date>` release. Extract them into
+  `tns-godot/data/base`. [Base terrain release](https://github.com/itswill307/TheNewSuzerainProject/releases/tag/terrain-2026-11-24)
 
 Then open the project in the Godot .NET editor and run it (F5 on Windows, Cmd+B on a Mac). Or,
 from this folder:
@@ -45,8 +43,7 @@ godot --path .
 
 The main scene starts with Selective Sentinel-2 when its pack is installed in
 `data/sentinel2_selective_level8`. An installation with only `data/base` starts on Satellite.
-See [Making the selective Sentinel-2 level 8 map](docs/selective_sentinel2_level8.md) for the
-source data, bake steps, and standalone installation.
+See [Sentinel-2 Detail on the Modern Map](docs/sentinel2_detail.md) for the source data and bake steps.
 
 ## Controls
 

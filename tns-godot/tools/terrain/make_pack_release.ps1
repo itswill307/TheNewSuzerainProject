@@ -19,7 +19,7 @@ param(
     [string]$Data = "$PSScriptRoot/../../data/base",
     [string]$Work = "$PSScriptRoot/../../../terrain-bakes/pack_release",
     [string]$Tag = ("terrain-" + (Get-Date -Format 'yyyy-MM-dd')),
-    [string[]]$Packs = @('terrain', 'cover', 'water', 'surface', 'detail'),
+    [string[]]$Packs = @('terrain', 'cover', 'water', 'surface', 'detail', 'ground'),
     [switch]$ZipOnly,
     # Use zips already in $Work instead of making them again. Only for zips made from the packs
     # as they are now (the file counts and sizes are still measured from the packs).
@@ -71,11 +71,11 @@ if ($ZipOnly) { "zipped into $Work; not uploaded (-ZipOnly)"; return }
 
 $notes = @"
 Baked terrain packs for tns-godot, made on $(Get-Date -Format 'yyyy-MM-dd') from tools/terrain/recipes.
-To use them, download the five zips below and unzip each into tns-godot/data/base (each zip holds its pack's folder, for example terrain/). packs.txt lists how many files each pack should have.
+Download the pack ZIPs and extract them into tns-godot/data/base. Each ZIP contains its pack's folder. The packs.txt manifest lists the unpacked file counts and sizes.
 $(($manifest | Select-Object -Skip 1 | ForEach-Object { $p = $_.Split(','); "- {0}: {1:N0} files, {2:0} MB" -f $p[0], [int]$p[1], ([double]$p[2] / 1MB) }) -join "`n")
 
 Made from these sources, whose licences ask for this credit (more in CREDITS.md):
-- ESA WorldCover 2021 v200: (c) ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. CC BY 4.0.
+- ESA WorldCover 2021 v200 and the WorldCover Sentinel-2 RGBNIR composite (CC BY 4.0). (c) ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
 - Copernicus DEM GLO-90: (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 - NOAA ETOPO 2022 15 Arc-Second Global Relief Model, NOAA National Centers for Environmental Information. Public domain.
 - NASA Blue Marble Next Generation, NASA Earth Observatory (Reto Stockli). Public domain.

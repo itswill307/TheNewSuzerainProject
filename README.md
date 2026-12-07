@@ -13,7 +13,6 @@ The game is being built in Godot 4.7 (.NET). What's here:
 | `terrain-bakes/` | Comparison maps, regional pilots, and their recipes, measurements, and captures. |
 | `tns-godot/data/` | Installed game packs and links to the maps available for comparison in Godot. |
 
-The baked terrain the map is drawn from (2.7 GB) isn't in git; it's attached to a GitHub release.
-`tns-godot/README.md`, under "Running", explains how to get it.
+Download the baked terrain and ground textures from GitHub Releases. See the [Godot install instructions](tns-godot/README.md#running).
 
 The earlier Unity version of the project is kept on the `unity` branch.

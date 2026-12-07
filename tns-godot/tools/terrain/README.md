@@ -467,12 +467,10 @@ same box too.
 
 ## Sharing the baked packs
 
-The five baked packs (2.7 GB, over 250,000 files) are too big for git: GitHub refuses any file over
-100 MB, and every rebake would add another 2.7 GB to the history for good. So they're shared as
-files attached to a GitHub release, which sit outside the git history and can each be up to 2 GB.
-- **Getting them:** on GitHub, open the newest `terrain-<date>` release, download the five zips and
-  unzip each into `data/base` (see "Running" in the game's README). The release's `packs.txt` lists
-  each pack's file count and size, to check against.
+The base terrain packs and ground textures are shared as GitHub release assets. The tile packs
+contain over 250,000 files and take roughly 2.7 GB. Each ZIP can be up to 2 GB.
+- To install them, open the newest `terrain-<date>` release and extract the six pack ZIPs into
+  `data/base`. The release's `packs.txt` lists file counts and sizes for the packs it covers.
 - **Publishing them after a rebake:** `make_pack_release.ps1` zips each pack on its own into
   `terrain-bakes/pack_release` (stored without compressing again, since the tiles already are;
   that's much quicker and only about 1% bigger), writes `packs.txt` listing each pack's file count

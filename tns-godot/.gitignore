@@ -6,12 +6,9 @@
 tools/**/bin/
 tools/**/obj/
 
-# Local terrain packs and comparison maps. Keep the shared project assets tracked.
+# Local terrain packs and comparison maps from GitHub Releases or local bakes.
 /data/*
 !/data/.gdignore
-!/data/base/
-/data/base/*
-!/data/base/ground/
 
 # Keep terrain code and recipes visible despite the parent repository's terrain folder rule.
 !/src/Core/Terrain/
