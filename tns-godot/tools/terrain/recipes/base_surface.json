@@ -18,7 +18,8 @@
   //                      tundra, wetland; make_open_squares.ps1), where coarse colour shows as
   //                      soft blobs at country zoom. The blended colour goes one level deeper
   //                      there too (colourOpenMaxLevel, a sample every 610 m), to meet the land cover better.
-  "detailImages": "../../../../terrain-sources/bluemarble_500m",
+  "detailImages": "../../../../terrain-derived/bluemarble_500m",
+  "pictureEdits": "../picture_patches",
   "detailFineSquares": "../lists/detail_fine_squares.csv",
   "detailFineMaxLevel": 8,
   "openSquares": "../lists/open_squares.csv",
@@ -30,12 +31,17 @@
   "detailAreaKm2": 100,
 
   "landCover": "../../../../terrain-sources/worldcover_160m",
+  // The map shows 1946: lakes refilled and reservoirs drained (terrain era recipes/era_1946.json).
+  // These two lines use those edits; take them out for WorldCover's 2021. The 2021 packs are
+  // kept in terrain-bakes/modern_2021.
+  "landCoverEdits": "../../../../terrain-derived/worldcover_1946",
+  "elevationEdits": "../../../../terrain-derived/lake_levels_1946",
   // WorldCover stops at about 82.8 N (Sentinel-2 sees no further). North of that, the north coasts
   // of Greenland and Ellesmere Island: ice inside the Natural Earth glacier outlines, bare ground
   // outside (make_arctic_cover.ps1).
-  "landCoverFill": "../../../../terrain-sources/worldcover_arctic",
+  "landCoverFill": "../../../../terrain-derived/worldcover_arctic",
   "colourImage": "../../../../terrain-sources/bluemarble_2km/bluemarbleworld.200407x21600x10800.png",
-  "colourCache": "../../../../terrain-sources/surface_colours.bin",
+  "colourCache": "../../../../terrain-derived/surface_colours.bin",
   "elevation": {
     "path": "../../../../terrain-sources/etopo2022_15s"
   },

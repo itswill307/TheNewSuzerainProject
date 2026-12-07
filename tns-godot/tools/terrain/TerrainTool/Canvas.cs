@@ -125,8 +125,10 @@ public sealed class Canvas
 
     public static int TextWidth(string text, int scale = 2) => text.Length * 6 * scale;
 
-    public void SavePng(string path)
+    /// <summary>Saves the picture, with a fourth channel when <paramref name="alpha"/> (one byte per pixel) is given.</summary>
+    public void SavePng(string path, byte[] alpha = null)
     {
+        if (alpha != null && alpha.Length != Width * Height) throw new ArgumentException("Expected one alpha byte per pixel.");
         using var file = File.Create(path);
         file.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
 
@@ -134,16 +136,50 @@ public sealed class Canvas
         BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(0), Width);
         BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), Height);
         header[8] = 8; // bits per channel
-        header[9] = 2; // RGB
+        header[9] = (byte)(alpha == null ? 2 : 6); // RGB or RGBA
         WriteChunk(file, "IHDR", header);
 
         using var packed = new MemoryStream();
         using (var zlib = new ZLibStream(packed, CompressionLevel.Optimal, leaveOpen: true))
         {
+            var row4 = alpha == null ? null : new byte[Width * 4];
             for (int row = 0; row < Height; row++)
             {
                 zlib.WriteByte(0); // no row filter
-                zlib.Write(_pixels, row * Width * 3, Width * 3);
+                if (alpha == null) { zlib.Write(_pixels, row * Width * 3, Width * 3); continue; }
+                for (int x = 0; x < Width; x++)
+                {
+                    int from = (row * Width + x) * 3;
+                    row4[x * 4] = _pixels[from]; row4[x * 4 + 1] = _pixels[from + 1]; row4[x * 4 + 2] = _pixels[from + 2];
+                    row4[x * 4 + 3] = alpha[row * Width + x];
+                }
+                zlib.Write(row4, 0, row4.Length);
+            }
+        }
+
+        WriteChunk(file, "IDAT", packed.ToArray());
+        WriteChunk(file, "IEND", Array.Empty<byte>());
+    }
+
+    /// <summary>Saves one byte per pixel as a greyscale PNG (Godot loads it as L8).</summary>
+    public static void SaveGreyPng(string path, byte[] values, int width, int height)
+    {
+        if (values.Length != (long)width * height) throw new ArgumentException("Expected one byte per pixel.");
+        using var file = File.Create(path);
+        file.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+        var header = new byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(0), width);
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), height);
+        header[8] = 8; // bits per channel
+        header[9] = 0; // greyscale
+        WriteChunk(file, "IHDR", header);
+        using var packed = new MemoryStream();
+        using (var zlib = new ZLibStream(packed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            for (int row = 0; row < height; row++)
+            {
+                zlib.WriteByte(0); // no row filter
+                zlib.Write(values, row * width, width);
             }
         }
 

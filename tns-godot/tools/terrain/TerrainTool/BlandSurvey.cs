@@ -373,7 +373,7 @@ public static class BlandSurvey
     }
 
     /// <summary>Perceptual lightness (CIE L*, 0 to 100) of a linear luminance.</summary>
-    private static double Lightness(double y) => y > 0.008856 ? 116.0 * Math.Cbrt(y) - 16.0 : 903.3 * y;
+    internal static double Lightness(double y) => y > 0.008856 ? 116.0 * Math.Cbrt(y) - 16.0 : 903.3 * y;
 
     /// <summary>Below this much variation in lightness (L*) within about 2 km, the eye sees a smooth wash.</summary>
     public const double SmoothLimit = 1.5;
@@ -422,7 +422,7 @@ public static class BlandSurvey
         return s + (no - s) * fr;
     }
 
-    private static double SampleBytes(byte[] data, int channel, TileId id, double lat, double lon)
+    internal static double SampleBytes(byte[] data, int channel, TileId id, double lat, double lon)
     {
         double column = (lon - id.West) / id.SizeDeg * HeightTile.Intervals;
         double row = (lat - id.South) / id.SizeDeg * HeightTile.Intervals;
@@ -434,14 +434,14 @@ public static class BlandSurvey
         return s + (no - s) * fr;
     }
 
-    private static int Nearest(byte[] data, TileId id, double lat, double lon)
+    internal static int Nearest(byte[] data, TileId id, double lat, double lon)
     {
         int c = Math.Clamp((int)Math.Round((lon - id.West) / id.SizeDeg * HeightTile.Intervals), 0, HeightTile.Intervals);
         int r = Math.Clamp((int)Math.Round((lat - id.South) / id.SizeDeg * HeightTile.Intervals), 0, HeightTile.Intervals);
         return data[r * HeightTile.Samples + c];
     }
 
-    private static (double R, double G, double B) AtlasColour(byte[] atlas, int kind, double lat, double lon)
+    internal static (double R, double G, double B) AtlasColour(byte[] atlas, int kind, double lat, double lon)
     {
         int x = Math.Clamp((int)((lon + 180.0) / 360.0 * ColourTable.AtlasWidth), 0, ColourTable.AtlasWidth - 1);
         int y = Math.Clamp((int)((90.0 - lat) / 180.0 * ColourTable.AtlasHeight), 0, ColourTable.AtlasHeight - 1);

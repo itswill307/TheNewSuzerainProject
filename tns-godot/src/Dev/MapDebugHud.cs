@@ -22,7 +22,7 @@ public partial class MapDebugHud : Label
     private const string Help =
         "Drag: pan   Wheel: zoom   Right drag: tilt (eases back on release)   Wheel up: zoom to cursor\n" +
         "G: grid   T: circles   R: target ring   L: tile outlines   P: ground textures   O: fast loading\n" +
-        "Space: play fold   F: manual fold (Q/E)   1-5: places   F3: hide this";
+        "M: switch terrain   [ / ]: month   Space: play fold   F: manual fold (Q/E)   1-5: places   F3: hide this";
 
     public override void _Ready()
     {
@@ -57,7 +57,7 @@ public partial class MapDebugHud : Label
         Text =
             $"Looking at {lat}, {lon}   Visible height {Map.VisibleHeightKm:#,0} km\n" +
             $"Fold {Map.Fold * 100.0:0}% ({mode})   East-west stretch {Map.EastWestStretch:0.00}x (globe = 1.00x)\n" +
-            $"Terrain: {Map.Terrain.TilesDrawn} tiles to level {Map.Terrain.DeepestLevelDrawn}, " +
+            $"Map: {Map.Terrain.MapName}   {Map.Terrain.SurfaceName}   Month: {Map.Terrain.SeasonName}   {Map.Terrain.TilesDrawn} tiles to level {Map.Terrain.DeepestLevelDrawn}, " +
             $"{Map.Terrain.LoadedTiles} loaded ({Map.Terrain.MemoryMb:0} MB reserved)   " +
             $"Mountain height {Map.ElevationScale * 100:0}% of true scale   " +
             $"Ground textures {(Map.Terrain.HasGroundTextures ? (Map.Terrain.ShowGroundTextures ? "on" : "off") : "none")}   " +

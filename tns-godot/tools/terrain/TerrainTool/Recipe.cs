@@ -216,4 +216,10 @@ public sealed record SourceSettings
     /// N24_00_W003_00); the source is only used inside them.
     /// </summary>
     public string Squares { get; set; }
+
+    /// <summary>
+    /// Within this many km of the edge of the 1 x 1 degree squares the source covers, it fades into
+    /// the sources under it instead of stopping at the edge. 0 for none.
+    /// </summary>
+    public double FeatherKm { get; set; }
 }

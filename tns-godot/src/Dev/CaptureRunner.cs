@@ -36,6 +36,7 @@ public partial class CaptureRunner : Node
     public override async void _Ready()
     {
         bool detailCompare = false, surfaceTour = false, proceduralCompare = false, desertTest = false, memoryReport = false, panTest = false, tiltSweep = false, loadTest = false;
+        bool surfaceSwitchTest = false, surfaceSwitchMissing = false, seasonCost = false;
         foreach (string arg in OS.GetCmdlineUserArgs())
         {
             if (arg.StartsWith("--capture=")) _folder = arg["--capture=".Length..];
@@ -62,13 +63,21 @@ public partial class CaptureRunner : Node
             {
                 Map.Terrain.Material.SetShaderParameter("ground_texture_strength", strength);
             }
+            if (arg.StartsWith("--pattern-contrast=") && float.TryParse(arg["--pattern-contrast=".Length..],
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float patternContrast))
+            {
+                Map.Terrain.Material.SetShaderParameter("pattern_contrast", patternContrast);
+            }
             if (arg == "--no-relief") Map.ReliefStrength = 0.0;
             if (arg == "--detail-compare") detailCompare = true;
             if (arg == "--surface-tour") surfaceTour = true;
+            if (arg == "--surface-switch-test") surfaceSwitchTest = true;
+            if (arg == "--surface-switch-test-missing") surfaceSwitchMissing = true;
             if (arg == "--pan-test") panTest = true;
             if (arg == "--tilt-sweep") tiltSweep = true;
             if (arg == "--load-test") loadTest = true;
             if (arg == "--procedural-compare") proceduralCompare = true;
+            if (arg == "--season-cost") seasonCost = true;
             if (arg == "--desert-test") desertTest = true;
             if (arg.StartsWith("--views=")) { desertTest = true; _views = arg["--views=".Length..]; }
         }
@@ -99,6 +108,10 @@ public partial class CaptureRunner : Node
             {
                 await LoadTest();
             }
+            else if (surfaceSwitchTest || surfaceSwitchMissing)
+            {
+                await SurfaceSwitchCheck(surfaceSwitchMissing);
+            }
             else if (tiltSweep)
             {
                 await TiltSweep();
@@ -112,6 +125,11 @@ public partial class CaptureRunner : Node
             {
                 Map.LimitToPoles = false;
                 await DesertTestSheet();
+            }
+            else if (seasonCost)
+            {
+                Map.LimitToPoles = false;
+                await SeasonCostSheet();
             }
             else if (proceduralCompare)
             {
@@ -161,6 +179,52 @@ public partial class CaptureRunner : Node
                  $"buffers {Performance.GetMonitor(Performance.Monitor.RenderBufferMemUsed) / 1e6:0} MB)");
         GD.Print(_failures == 0 ? "CAPTURE OK" : $"CAPTURE FAILED ({_failures} problems)");
         GetTree().Quit(_failures == 0 ? 0 : 1);
+    }
+
+    /// <summary>Cycle the maps on a tilted view (the M key). The camera, the heights and the shared textures must survive.</summary>
+    private async Task SurfaceSwitchCheck(bool expectMissing)
+    {
+        var terrain = Map.Terrain;
+        Map.PitchDeg = 18;
+        Map.SetView(30.72, 33.25, 150);
+        using (await Shoot()) { }
+        var view = (Map.LatitudeDeg, Map.LongitudeDeg, Map.VisibleHeightKm, Map.Fold, Map.PitchDeg);
+        var shared = (terrain.Heights, terrain.Cover.Cache.Texture, terrain.Water.Cache.Texture, terrain.Colour.Cache.Texture);
+        Node input = Map.GetNode("Input");
+        input.SetProcessUnhandledInput(true);
+        int mapIndex = terrain.MapCycleIndex;
+        int passes = expectMissing ? 1 : 2 * terrain.MapCycleLength;
+        for (int pass = 1; pass <= passes; pass++)
+        {
+            bool backward = pass > terrain.MapCycleLength;
+            ulong start = Time.GetTicksMsec();
+            Input.ParseInputEvent(new InputEventKey { Pressed = true, PhysicalKeycode = Key.M, ShiftPressed = backward });
+            Input.ParseInputEvent(new InputEventKey { Pressed = false, PhysicalKeycode = Key.M, ShiftPressed = backward });
+            await NextFrame();
+            ulong switchMs = Time.GetTicksMsec() - start;
+            if (!expectMissing)
+            {
+                int step = backward ? terrain.MapCycleLength - 1 : 1;
+                mapIndex = (mapIndex + step) % terrain.MapCycleLength;
+            }
+            bool ok = terrain.MapCycleIndex == mapIndex
+                && terrain.Layers.Count == (terrain.Detail == null ? 4 : 5)
+                && terrain.BlankTiles == 0
+                && shared == (terrain.Heights, terrain.Cover.Cache.Texture, terrain.Water.Cache.Texture, terrain.Colour.Cache.Texture)
+                && view == (Map.LatitudeDeg, Map.LongitudeDeg, Map.VisibleHeightKm, Map.Fold, Map.PitchDeg);
+            if (!ok) _failures++;
+            // Switch again with fine tiles pending on the third pass.
+            if (pass != 3)
+            {
+                using Image image = await Shoot();
+                image.SavePng(_folder.PathJoin($"surface_switch_{pass}.png"));
+            }
+            GD.Print($"SURFACE switch {pass}: {terrain.MapName}, {terrain.SurfaceName}, {switchMs} ms, {terrain.BlankTiles} blank tiles, " +
+                $"{terrain.MemoryMb:0} MB tile caches {(ok ? "ok" : "FAIL")}");
+        }
+
+        // Give the render thread time to retire the previous mode's texture resources.
+        for (int frame = 0; frame < 30; frame++) await NextFrame();
     }
 
     /// <summary>
@@ -687,22 +751,104 @@ public partial class CaptureRunner : Node
                 p.Length > 4 ? double.Parse(p[4], System.Globalization.CultureInfo.InvariantCulture) : 0.0)).ToArray();
         }
 
+        // --before: the views on the map's earlier copy (the B key), to compare with a run without it.
+        if (OS.GetCmdlineUserArgs().Contains("--before")) GD.Print("BEFORE " + Map.Terrain.ToggleBefore() + $" (map: {Map.Terrain.MapName})");
+        // --capture-other-map: use the same switch as the M key before taking these views.
+        if (OS.GetCmdlineUserArgs().Contains("--capture-other-map"))
+        {
+            GD.Print("OTHER MAP " + Map.Terrain.ToggleSurface() + $" (map: {Map.Terrain.MapName})");
+            if (!Map.Terrain.OnOtherMap) throw new InvalidOperationException("The comparison map could not be loaded.");
+        }
+
         var cells = new List<Image>();
         ResetDebug();
         for (int i = 0; i < views.Length; i++)
         {
             Map.PitchDeg = views[i].Pitch;
+            int before = Map.Terrain.Layers.Sum(layer => layer.Cache.Loads);
             Map.SetView(views[i].Lat, views[i].Lon, views[i].Km);
             Hud.Visible = false;
             Image full = await Shoot();
             Hud.Visible = true;
             full.SavePng(_folder.PathJoin($"desert_{i + 1:00}.png"));
             cells.Add(full);
-            GD.Print($"DESERT {views[i].Name,-24} {Map.Terrain.TilesDrawn,3} tiles, deepest level {Map.Terrain.DeepestLevelDrawn}");
+            int reads = Map.Terrain.Layers.Sum(layer => layer.Cache.Loads) - before;
+            GD.Print($"DESERT {views[i].Name,-24} {Map.Terrain.TilesDrawn,3} tiles, deepest level {Map.Terrain.DeepestLevelDrawn}, {reads} tile reads");
         }
 
         Map.PitchDeg = 0.0;
         SaveSheet("desert_test.png", cells, 2);
+    }
+
+    /// <summary>
+    /// --season-cost: what the months and snow cost the graphics card. At a world, continent,
+    /// country and close view, the GPU time a frame with no month (the timeless map) and with
+    /// January (seasons and snow), each measured three times in turn, and the graphics card memory.
+    /// Saves season_cost.png.
+    /// </summary>
+    private async Task SeasonCostSheet()
+    {
+        (string Name, double Lat, double Lon, double Km)[] views =
+        {
+            ("World", 45.0, 40.0, 30000.0),
+            ("Europe", 54.0, 20.0, 6000.0),
+            ("Western Russia", 58.0, 40.0, 1500.0),
+            ("Siberian taiga", 62.0, 95.0, 150.0),
+        };
+        var cells = new List<Image>();
+        ResetDebug();
+        Rid viewport = GetViewport().GetViewportRid();
+        RenderingServer.ViewportSetMeasureRenderTime(viewport, true);
+        Vector2I window = DisplayServer.WindowGetSize();
+        GD.Print($"SEASON cost at {window.X} x {window.Y} pixels");
+        // The months' own textures: memory before and after the first month loads, with the view still.
+        Map.SetView(views[0].Lat, views[0].Lon, views[0].Km);
+        await Shoot();
+        for (int f = 0; f < 30; f++) await NextFrame();
+        double before = Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed) / 1e6;
+        Map.Terrain.SeasonForTest(1);
+        for (int f = 0; f < 30; f++) await NextFrame();
+        double one = Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed) / 1e6;
+        Map.Terrain.SeasonForTest(0);
+        GD.Print($"SEASON textures of one month: {one - before:0} MB");
+        double[] totals = new double[2];
+        foreach (var view in views)
+        {
+            Map.SetView(view.Lat, view.Lon, view.Km);
+            double[] gpu = new double[2];
+            double[] memory = new double[2];
+            for (int round = 0; round < 3; round++)
+            {
+                for (int month = 0; month < 2; month++)
+                {
+                    Map.Terrain.SeasonForTest(month);
+                    Hud.Visible = false;
+                    Image full = await Shoot();
+                    for (int f = 0; f < 30; f++)
+                    {
+                        await NextFrame();
+                        gpu[month] += RenderingServer.ViewportGetMeasuredRenderTimeGpu(viewport) / 90;
+                    }
+
+                    memory[month] = Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed) / 1e6;
+                    if (round == 0)
+                    {
+                        Hud.Visible = true;
+                        Hud.Caption = $"{view.Name}   {view.Km:#,0} km   {Map.Terrain.SeasonName}";
+                        cells.Add(await Shoot());
+                    }
+                }
+            }
+
+            totals[0] += gpu[0] / views.Length;
+            totals[1] += gpu[1] / views.Length;
+            GD.Print($"SEASON {view.Name,-16} GPU timeless {gpu[0]:0.00} ms, January {gpu[1]:0.00} ms ({gpu[1] - gpu[0]:+0.00;-0.00} ms);" +
+                     $" textures {memory[0]:0} MB, {memory[1]:0} MB");
+        }
+
+        Map.Terrain.SeasonForTest(0);
+        GD.Print($"SEASON average GPU time: timeless {totals[0]:0.00} ms, January {totals[1]:0.00} ms");
+        SaveSheet("season_cost.png", cells, 2);
     }
 
     private async Task ProceduralCompareSheet()

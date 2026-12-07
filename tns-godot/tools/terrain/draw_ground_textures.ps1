@@ -5,8 +5,8 @@
 # Reads the same -Pick and -Regional lists as make_ground_textures.ps1.
 param(
     [string]$Ground = "$PSScriptRoot/../../data/base/ground",
-    [string]$Samples = "$PSScriptRoot/../../../terrain-sources/sentinel2_samples",
-    [string]$LargeSamples = "$PSScriptRoot/../../../terrain-sources/sentinel2_samples_88km",
+    [string]$Samples = "$PSScriptRoot/../../../terrain-derived/sentinel2_samples",
+    [string]$LargeSamples = "$PSScriptRoot/../../../terrain-derived/sentinel2_samples_88km",
     [string]$Out = "$PSScriptRoot/../../docs/ground_textures"
 )
 Add-Type -AssemblyName System.Drawing

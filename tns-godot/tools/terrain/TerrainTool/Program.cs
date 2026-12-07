@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -12,18 +13,75 @@ public static class Program
     private const string Usage = """
         Terrain tool for The New Suzerain.
 
-          terrain bake <recipe.json> [--clean] [--output folder] [--threads N]
+          terrain bake <recipe.json> [--clean] [--update w,s,e,n] [--changed] [--record] [--output folder] [--threads N] [--quick]
               Build a terrain pack from the elevation sources listed in a recipe.
+              --update rebakes that box (widened to whole 2.8 degree tiles) into the existing
+              pack, after a change to the sources there, and leaves the rest alone.
+              --changed finds the boxes itself: whatever sources changed since the last bake
+              (each bake writes its sources down in inputs.txt in the pack). --record writes them
+              down without baking, for a pack that already matches them.
               --clean removes the tiles already in the output folder first.
+              --quick (here and for surface) compresses tiles with zlib's normal effort, much
+              faster for files about 5% bigger: for trying things out, not for released packs.
               --output writes somewhere other than the recipe says, so the pack in use stays
               usable until the new one is finished.
 
-          terrain surface <surface recipe.json> [--clean] [--recolour] [--region w,s,e,n] [--update w,s,e,n] [--threads N]
+          terrain surface <surface recipe.json> [--clean] [--recolour] [--region w,s,e,n] [--update w,s,e,n] [--changed] [--record] [--threads N] [--quick]
               Paint the ground: build the land cover, colour and water packs from land cover data
               and a colour picture. --recolour measures the colours of each kind of ground again.
               --region only paints that box, into empty folders, to try settings quickly.
               --update rebakes that box (widened to whole 2.8 degree tiles) into the existing
               packs, after a change to the data or settings there, and leaves the rest alone.
+              --changed finds the boxes itself, from what the inputs changed since the last bake
+              (written down in inputs.txt in the cover pack): the usual way after terrain era.
+
+          terrain timeless <timeless recipe.json> [--retone] [--months] [--pattern]
+              Make the colour picture of a typical year without snow (timeless.png) from the
+              ECMWF albedo climatology (download_brdf_climatology.ps1, then
+              prepare_brdf_climatology.ps1), for a surface recipe's colourImage. --retone fits
+              the tone curve again from the recipe's toneReference; --months also draws each month.
+              --pattern instead makes the sharper picture for detailImages: timeless.png times
+              the light and dark of the 1 km albedo (the recipe's "pattern" folder).
+
+          terrain colourpack <colour folder> <detail folder> <output folder> [cover folder] [--level8-tiles selected.csv]
+              Join a colour pack and a detail pack into one colour pack (.tnsg), with the cover
+              folder's cover_colours.png: the fourth pack, next to heights, cover and water.
+              With --level8-tiles, keep all patterns through level 7 and the listed level 8 patterns.
+
+          terrain authored <surface recipe.json> <palette.json> [--output folder] [--threads N]
+              Bake a separate surface-authored pack from historical land cover and an artist's palette.
+              The destination must be new. The game's --authored-surface option selects this pack.
+
+          terrain era <era recipe.json> [--no-towns] [--no-farmland] [--region w,s,e,n] [--from towns|farmland] [--changed] [--record]
+              Make edited copies of the WorldCover files for another year (such as 1946), with
+              lakes refilled to their water level of the time. The surface recipe reads them
+              through "landCoverEdits" and "elevationEdits". --region redoes only the land
+              cover squares in that box (and every lake and reservoir it touches), for checking
+              a change in a minute; run the whole world once before a real bake.
+              --from redoes the whole world from that step on, starting from the results the
+              last whole-world run kept of the steps before it (farmland alone takes about 5
+              minutes, against about 15 for everything).
+              --changed compares the recipe with the one the last run used and redoes only what
+              changed: changed lakes, reservoirs and corrections by region, changed town or
+              farmland settings with --from. --record keeps the recipe without running.
+
+          terrain index <pack folder>...
+              Write the list of tiles a pack holds (tiles.idx), which the game reads at start-up
+              instead of listing every folder. Bakes write it themselves; this is for packs
+              changed by hand, such as a mod.
+
+          terrain eramap <worldcover folder> <edits folder> <out.png>
+              Draw a world map of everything "terrain era" changed, coloured by kind: blue land
+              to water, red water to land, magenta towns gone, green farmland to woods, yellow
+              fields to grass, orange to bare ground. Prints the km² of each kind.
+
+          terrain covermap <worldcover folder> <edits folder> <west,south,east,north> <out.png>
+              Draw the land cover in a box, WorldCover on the left and the edited copy on the
+              right, with a grid line every 0.1 degree: to trace corrections and check edits.
+
+          terrain forestpatches <worldcover folder> <edits folder> <out.csv>
+              List the quarter-degree blocks that are still mostly fields but where fields or
+              towns turned into trees: round patches of forest in old farmland.
 
           terrain preview <data folder> <out.png> <west> <south> <east> <north>
                           [--heights pack] [--width 1600] [--relief 0.5]
@@ -38,6 +96,45 @@ public static class Program
 
           terrain export <pack folder> <out.tif> <west> <south> <east> <north> [--level N]
               Save a region of a pack as a GeoTIFF height image, to inspect or edit.
+
+          terrain coveredit <surface recipe.json> <west> <south> <east> <north>
+              Copy the land cover files round a box into the recipe's "landCoverEdits" folder, to
+              repaint; then terrain surface --update bakes the area from them.
+
+          terrain seasons <surface recipe.json> <out folder> [--months 1,7] [--region w,s,e,n;...] [--far-cells 2] [--place]
+              The colour of each month: how much each kind's colour changes (kind_MM), what the kinds
+              miss in each place (adjust_MM) and the distant colour's change (far_MM). All twelve
+              months of the whole world unless told otherwise. --place adds the picture's own
+              change pixel by pixel (place_MM), for comparison. See Seasons.cs.
+
+          terrain s2rank <surface recipe.json> <bluemarble_500m folder> <sentinel2_squares folder> <out.csv> [--hyde folder]
+              One line per land square: kind shares, flat share, Blue Marble's light and dark within
+              each kind, 1940 land use and, where downloaded, Sentinel-2's, for ranking which squares
+              to download (download_s2_squares.ps1).
+
+          terrain s2detail <surface recipe.json> <sentinel2_squares folder> <out folder> [--threads N]
+              The downloaded Sentinel-2 squares as finer light and dark within each kind (one
+              grey CODE_r.tif per square and squares.csv), for a surface recipe's detailFineImages.
+
+          terrain detailselect <map folder> <out folder> [--min-score 0.85] [--snow-source folder] [--scores file] [--threads N]
+              Measure what the stored level 8 detail adds over the coarser fallback. Write the
+              score and an editable tile list. With older bakes, --snow-source flags picks for
+              another look if the source still contains likely snow or ice. Use --scores to try a
+              different cutoff on the same bake without decoding its tiles again.
+
+          terrain snow <snow folder> <surface recipe.json> <out folder> [--months 1,7] [--region w,s,e,n;...] [--forest map.png]
+              Each month's snow on the ground (snow_MM.png) from NASA's monthly snow cover
+              (download_snow_cover.ps1), gaps filled, and how much of it shows from above
+              (snow_visibility.png, visibility.txt). All twelve months of the whole world unless
+              told otherwise. See Snow.cs.
+
+          terrain forestsnow <blue marble png> <snow folder> <surface recipe.json> <out folder> [--month 2]
+              [--min-snow 0.95] [--min-tree 0.6]
+              A test: how much of the ground's snow shows through the trees, measured from a winter
+              Blue Marble picture (download_bluemarble_months.ps1). See ForestSnow.cs.
+
+          terrain forestmap <out.png> <measured.png> [more measured.png...] [--radius-km 100] [--fallback 0.5]
+              Join and smooth forestsnow's measured maps into one world map, for terrain snow --forest.
 
           terrain rugged <pack folder> <out.txt> [--squares 2000] [--min-lat -60]
               List the steepest 1 x 1 degree squares, the ones that deserve finer elevation data.
@@ -75,12 +172,65 @@ public static class Program
         try
         {
             var positional = args.Skip(1).Where(a => !a.StartsWith("--")).ToList();
+            // --quick: zlib's normal effort instead of its smallest, for bakes that aren't released.
+            if (args.Contains("--quick")) BakeSettings.Zlib = System.IO.Compression.CompressionLevel.Optimal;
             switch (args[0].ToLowerInvariant())
             {
                 case "bake": return Bake(args, positional);
+                case "authored":
+                    if (positional.Count < 2) throw new ArgumentException("authored needs a surface recipe and a palette.");
+                    return AuthoredPalette.Bake(SurfaceRecipe.Load(positional[0]), positional[1], Option(args, "--output"),
+                        int.TryParse(Option(args, "--threads"), out int workers) ? workers : Math.Min(8, Environment.ProcessorCount));
                 case "info": return Info(positional);
                 case "height": return Height(positional);
                 case "export": return Export(args, positional);
+                case "coveredit":
+                    if (positional.Count < 5) throw new ArgumentException("coveredit needs a surface recipe and a box: W S E N.");
+                    return CoverEdit.Run(SurfaceRecipe.Load(positional[0]), Number(positional[1]), Number(positional[2]), Number(positional[3]), Number(positional[4]));
+                case "seasons":
+                    if (positional.Count < 2) throw new ArgumentException("seasons needs a surface recipe and an output folder.");
+                    return Seasons.Run(SurfaceRecipe.Load(positional[0]), positional[1], Months(args),
+                        Regions(args),
+                        int.TryParse(Option(args, "--far-cells"), out int farCells) ? farCells : 2,
+                        args.Contains("--place"),
+                        int.TryParse(Option(args, "--threads"), out int seasonThreads) ? seasonThreads : Environment.ProcessorCount);
+                case "s2rank":
+                    if (positional.Count < 4) throw new ArgumentException("s2rank needs a surface recipe, the Blue Marble 500 m folder, the Sentinel-2 squares folder and an output CSV.");
+                    return S2Rank.Run(SurfaceRecipe.Load(positional[0]), positional[1], positional[2], positional[3], Option(args, "--hyde"),
+                        int.TryParse(Option(args, "--threads"), out int rankThreads) ? rankThreads : Environment.ProcessorCount);
+                case "s2detail":
+                    if (positional.Count < 3) throw new ArgumentException("s2detail needs a surface recipe, the Sentinel-2 squares folder and an output folder.");
+                    return S2Detail.Run(SurfaceRecipe.Load(positional[0]), positional[1], positional[2],
+                        int.TryParse(Option(args, "--threads"), out int detailThreads) ? detailThreads : Environment.ProcessorCount);
+                case "s2mid":
+                    if (positional.Count < 3) throw new ArgumentException("s2mid needs a surface recipe, the Sentinel-2 squares folder and an output folder.");
+                    return S2Mid.Run(SurfaceRecipe.Load(positional[0]), positional[1], positional[2],
+                        Option(args, "--region") is { } midBoxes ? midBoxes.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(b => Seasons.ParseBox(b)).ToList() : null,
+                        int.TryParse(Option(args, "--radius"), out int midRadius) ? midRadius : 81,
+                        int.TryParse(Option(args, "--threads"), out int midThreads) ? midThreads : 6, args.Contains("--across-kinds"));
+                case "detailselect":
+                    if (positional.Count < 2) throw new ArgumentException("detailselect needs a map folder and an output folder.");
+                    return DetailSelect.Run(positional[0], positional[1],
+                        Option(args, "--min-score") is { } minScore ? Number(minScore) : DetailSelect.DefaultMinimum,
+                        Option(args, "--snow-source"), Option(args, "--scores"),
+                        int.TryParse(Option(args, "--threads"), out int selectThreads) ? selectThreads : 6);
+                case "snow":
+                    if (positional.Count < 3) throw new ArgumentException("snow needs the snow folder, a surface recipe and an output folder.");
+                    return Snow.Run(positional[0], SurfaceRecipe.Load(positional[1]), positional[2], Months(args), Regions(args),
+                        int.TryParse(Option(args, "--threads"), out int snowThreads) ? snowThreads : Environment.ProcessorCount,
+                        Option(args, "--forest"));
+                case "forestsnow":
+                    if (positional.Count < 4) throw new ArgumentException("forestsnow needs a Blue Marble picture, the snow folder, a surface recipe and an output folder.");
+                    return ForestSnow.Run(positional[0], positional[1], SurfaceRecipe.Load(positional[2]), positional[3],
+                        int.Parse(Option(args, "--month") ?? "2", CultureInfo.InvariantCulture),
+                        double.Parse(Option(args, "--min-snow") ?? "0.95", CultureInfo.InvariantCulture),
+                        double.Parse(Option(args, "--min-tree") ?? "0.6", CultureInfo.InvariantCulture),
+                        int.TryParse(Option(args, "--threads"), out int forestThreads) ? forestThreads : Environment.ProcessorCount);
+                case "forestmap":
+                    if (positional.Count < 2) throw new ArgumentException("forestmap needs an output .png and at least one measured map from forestsnow.");
+                    return ForestSnow.Combine(positional[0], positional.Skip(1).Where(p => p.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).ToList(),
+                        double.Parse(Option(args, "--radius-km") ?? "100", CultureInfo.InvariantCulture),
+                        double.Parse(Option(args, "--fallback") ?? "0.5", CultureInfo.InvariantCulture));
                 case "rugged":
                     if (positional.Count < 2) throw new ArgumentException("rugged needs a pack folder and an output file.");
                     return RuggedCells.Run(
@@ -111,8 +261,346 @@ public static class Program
                     return CompressionBench(positional[0], int.TryParse(Option(args, "--count"), out int benchCount) ? benchCount : 400);
                 case "plan": return Plan(args, positional);
                 case "surface": return Surface(args, positional);
+                case "timeless":
+                    if (positional.Count < 1) throw new ArgumentException("timeless needs a timeless recipe.");
+                    return Timeless.Run(positional[0], args.Contains("--retone"), args.Contains("--months"), args.Contains("--pattern"));
+                case "colourpack":
+                {
+                    int listAt = Array.IndexOf(args, "--level8-tiles");
+                    string level8Tiles = Option(args, "--level8-tiles");
+                    if (listAt >= 0 && (string.IsNullOrWhiteSpace(level8Tiles) || level8Tiles.StartsWith("--", StringComparison.Ordinal)))
+                        throw new ArgumentException("--level8-tiles needs the path to selected.csv.");
+                    string[] folders = args.Where((arg, i) => i > 0 && i != listAt + 1 && !arg.StartsWith("--", StringComparison.Ordinal)).ToArray();
+                    if (folders.Length < 3) throw new ArgumentException("colourpack needs a colour folder, a detail folder and an output folder.");
+                    return ColourPack.Run(folders[0], folders[1], folders[2], folders.Length > 3 ? folders[3] : null, level8Tiles);
+                }
+                case "index":
+                {
+                    // terrain index <pack folder>...: write each pack's tiles.idx (PackIndex).
+                    if (positional.Count < 1) throw new ArgumentException("index needs one or more pack folders.");
+                    string[] kinds = { HeightTile.FileExtension, SurfaceTile.CoverExtension, SurfaceTile.ColourExtension, SurfaceTile.WaterExtension, SurfaceTile.DetailExtension, ColourPackTile.Extension };
+                    foreach (string pack in positional)
+                    {
+                        string extension = kinds.FirstOrDefault(e => PackIndex.Scan(pack, e).Any())
+                            ?? throw new InvalidDataException($"{pack} holds no tiles.");
+                        Console.WriteLine($"{pack}: {PackIndex.Write(pack, extension)} {extension} tiles listed in {PackIndex.FileName}");
+                        if (extension != ColourPackTile.Extension) continue;
+
+                        // A colour pack also lists the tiles holding each half.
+                        var tiles = PackIndex.Scan(pack, extension).Select(id => (id, flags: ColourPackTile.FlagsOf(Path.Combine(pack, id.PathWith(extension))))).ToList();
+                        int colour = PackIndex.Write(pack, extension, tiles.Where(t => (t.flags & ColourPackTile.HasColour) != 0).Select(t => t.id).ToList(), ColourPackTile.ColourIndex);
+                        int pattern = PackIndex.Write(pack, extension, tiles.Where(t => (t.flags & ColourPackTile.HasPattern) != 0).Select(t => t.id).ToList(), ColourPackTile.PatternIndex);
+                        Console.WriteLine($"  {colour} with colour ({ColourPackTile.ColourIndex}), {pattern} with pattern ({ColourPackTile.PatternIndex})");
+                    }
+
+                    return 0;
+                }
+                case "covercompare":
+                {
+                    // terrain covercompare <a.tif> <b.tif>: how many land cover pixels differ, and how
+                    // far they are from the file's edge (for checking terrain era --region).
+                    if (positional.Count < 2) throw new ArgumentException("covercompare needs two land cover files of the same square.");
+                    using TiffFile a = TiffFile.Open(positional[0]), b = TiffFile.Open(positional[1]);
+                    var cacheA = new BlockCache(256L << 20);
+                    var cacheB = new BlockCache(256L << 20);
+                    var pa = new float[a.Width * a.Height];
+                    var pb = new float[b.Width * b.Height];
+                    a.ReadWindow(0, 0, a.Width, a.Height, pa, cacheA);
+                    b.ReadWindow(0, 0, b.Width, b.Height, pb, cacheB);
+                    double kmPerPixel = 3.0 * 111.195 / a.Width;
+                    var bands = new long[6];
+                    long differ = 0;
+                    for (int i = 0; i < pa.Length; i++)
+                    {
+                        if (pa[i] == pb[i]) continue;
+                        differ++;
+                        int x = i % a.Width, y = i / a.Width;
+                        double edgeKm = Math.Min(Math.Min(x, a.Width - 1 - x), Math.Min(y, a.Height - 1 - y)) * kmPerPixel;
+                        bands[Math.Min((int)(edgeKm / 20), 5)]++;
+                    }
+
+                    Console.WriteLine($"{differ:#,0} of {pa.Length:#,0} pixels differ ({100.0 * differ / pa.Length:0.000}%)");
+                    for (int band = 0; band < 6; band++) Console.WriteLine($"  {band * 20,3}{(band < 5 ? $"-{band * 20 + 20} km" : "+ km    ")} from the edge: {bands[band]:#,0}");
+                    return 0;
+                }
+                case "forestpatches":
+                {
+                    // terrain forestpatches <worldcover folder> <edits folder> <out.csv>: blocks of a
+                    // quarter degree that are still mostly fields in the edited copy but where fields
+                    // or towns turned into trees: the round patches of forest that grow in old farmland
+                    // when HYDE's share is a little under all of it. Sorted with the most first.
+                    if (positional.Count < 3) throw new ArgumentException("forestpatches needs: <worldcover folder> <edits folder> <out.csv>.");
+                    using var original = new LandCover(positional[0], 256L << 20);
+                    using var edited = new LandCover(positional[0], 256L << 20, positional[1]);
+                    int size = original.PixelsPerDegree * LandCover.FileSpanDeg, block = original.PixelsPerDegree / 4;
+                    var names = Directory.EnumerateFiles(positional[1], "*.tif").Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var patchSquares = new List<(int Column, int Row)>();
+                    for (int row = 0; row < 60; row++)
+                    {
+                        for (int column = 0; column < 120; column++)
+                        {
+                            string name = edited.FileNameOf(column, row);
+                            if (name != null && names.Contains(name)) patchSquares.Add((column, row));
+                        }
+                    }
+
+                    var found = new System.Collections.Concurrent.ConcurrentBag<(double Km2, string Line)>();
+                    System.Threading.Tasks.Parallel.ForEach(patchSquares, sq =>
+                    {
+                        var a = new byte[size * size];
+                        var b = new byte[size * size];
+                        long fx = (long)sq.Column * size, fy = 180L * original.PixelsPerDegree - (sq.Row + 1L) * size;
+                        original.Read(fx, fy, size, size, a);
+                        edited.Read(fx, fy, size, size, b);
+                        for (int by = 0; by + block <= size; by += block)
+                        {
+                            for (int bx = 0; bx + block <= size; bx += block)
+                            {
+                                long land = 0, fields = 0, fieldsToTrees = 0, townsToTrees = 0;
+                                for (int y = by; y < by + block; y++)
+                                {
+                                    for (int x = bx; x < bx + block; x++)
+                                    {
+                                        int i = y * size + x;
+                                        if (b[i] != Cover.Water && b[i] < Cover.Count) land++;
+                                        if (b[i] == Cover.Crop) fields++;
+                                        if (b[i] == Cover.Tree && a[i] == Cover.Crop) fieldsToTrees++;
+                                        if (b[i] == Cover.Tree && a[i] == Cover.Built) townsToTrees++;
+                                    }
+                                }
+
+                                if (land == 0 || fields < 0.4 * land || fieldsToTrees + townsToTrees < 0.01 * land) continue;
+                                double lat = 90 - (fy + by + block / 2.0) / original.PixelsPerDegree, lon = (fx + bx + block / 2.0) / original.PixelsPerDegree - 180;
+                                double km2 = Math.Pow(111.195 / original.PixelsPerDegree, 2) * Math.Cos(lat * Math.PI / 180);
+                                found.Add(((fieldsToTrees + townsToTrees) * km2, string.Join(",", Math.Round(lon, 3), Math.Round(lat, 3),
+                                    Math.Round(fields * 100.0 / land), Math.Round(fieldsToTrees * km2, 1), Math.Round(townsToTrees * km2, 1))));
+                            }
+                        }
+                    });
+                    var sorted = found.OrderByDescending(f => f.Km2).ToList();
+                    File.WriteAllLines(positional[2], new[] { "lon,lat,fields_percent,fields_to_trees_km2,towns_to_trees_km2" }.Concat(sorted.Select(f => f.Line)));
+                    Console.WriteLine($"{sorted.Count} blocks written to {positional[2]}, {sorted.Sum(f => f.Km2):#,0} km² of new trees in them");
+                    return 0;
+                }
+                case "erastats":
+                {
+                    // terrain erastats <worldcover folder> <edits folder> <out.csv>: for each edited
+                    // land cover square, how much changed of each kind (km²), to pick places to check.
+                    if (positional.Count < 3) throw new ArgumentException("erastats needs: <worldcover folder> <edits folder> <out.csv>.");
+                    using var original = new LandCover(positional[0], 256L << 20);
+                    using var edited = new LandCover(positional[0], 256L << 20, positional[1]);
+                    int size = original.PixelsPerDegree * LandCover.FileSpanDeg;
+                    var names = Directory.EnumerateFiles(positional[1], "*.tif").Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var lines = new System.Collections.Concurrent.ConcurrentBag<string>();
+                    var edited2 = new List<(int Column, int Row)>();
+                    for (int row = 0; row < 60; row++)
+                    {
+                        for (int column = 0; column < 120; column++)
+                        {
+                            string name = edited.FileNameOf(column, row);
+                            if (name != null && names.Contains(name)) edited2.Add((column, row));
+                        }
+                    }
+
+                    System.Threading.Tasks.Parallel.ForEach(edited2, sq =>
+                    {
+                        var a = new byte[size * size];
+                        var b = new byte[size * size];
+                        long fx = (long)sq.Column * size, fy = 180L * original.PixelsPerDegree - (sq.Row + 1L) * size;
+                        original.Read(fx, fy, size, size, a);
+                        edited.Read(fx, fy, size, size, b);
+                        long town = 0, fields = 0, pasture = 0, toLand = 0, toWater = 0, other = 0;
+                        for (int i = 0; i < a.Length; i++)
+                        {
+                            if (a[i] == b[i]) continue;
+                            if (b[i] == Cover.Water) toWater++;
+                            else if (a[i] == Cover.Water) toLand++;
+                            else if (a[i] == Cover.Built) town++;
+                            else if (a[i] == Cover.Crop) fields++;
+                            else if (a[i] == Cover.Grass) pasture++;
+                            else other++;
+                        }
+
+                        double lat = sq.Row * 3 - 90 + 1.5;
+                        double km2 = Math.Pow(111.195 / original.PixelsPerDegree, 2) * Math.Cos(lat * Math.PI / 180);
+                        lines.Add(string.Join(",", sq.Column * 3 - 180 + 1.5, lat, Math.Round(town * km2), Math.Round(fields * km2), Math.Round(pasture * km2),
+                            Math.Round(toLand * km2), Math.Round(toWater * km2), Math.Round(other * km2)));
+                    });
+                    File.WriteAllLines(positional[2], new[] { "lon,lat,town_km2,fields_km2,pasture_km2,water_to_land_km2,land_to_water_km2,other_km2" }.Concat(lines.OrderBy(l => l)));
+                    Console.WriteLine($"{lines.Count} squares written to {positional[2]}");
+                    return 0;
+                }
+                case "covermap":
+                    if (positional.Count < 4) throw new ArgumentException("covermap needs: <worldcover folder> <edits folder> <west,south,east,north> <out.png>.");
+                    return EraEdits.CoverMap(positional[0], positional[1], positional[2].Split(",").Select(Number).ToArray(), positional[3]);
+                case "seam":
+                {
+                    // terrain seam <surface recipe.json> <lon,lat;lon,lat> [--kind tree]: snaps a rough line to a seam (BandFix.Seam).
+                    if (positional.Count < (Option(args, "--scan") != null ? 1 : 2)) throw new ArgumentException("seam needs: <surface recipe.json> <lon,lat;lon,lat>.");
+                    int seamKind = Array.IndexOf(Cover.Names, (Option(args, "--kind") ?? "tree").ToLowerInvariant());
+                    if (Option(args, "--scan") is { } scanBox) return BandFix.Scan(SurfaceRecipe.Load(positional[0]), scanBox.Split(',').Select(Number).ToArray(), (byte)seamKind, args.Contains("--patched"));
+                    return BandFix.Seam(SurfaceRecipe.Load(positional[0]), BandFix.ParseOutline(positional[1]), (byte)seamKind, args.Contains("--patched"), args.Contains("--profile"), args.Contains("--trace"));
+                }
+                case "band":
+                {
+                    // terrain band <surface recipe.json> <name> <lon,lat;lon,lat;...> [--kind tree] [--share 1] [--seam <lon,lat;...>] [--line-width 0]:
+                    // evens out a strip of the 500 m picture inside the outline, as a picture patch (BandFix).
+                    if (positional.Count < 3) throw new ArgumentException("band needs: <surface recipe.json> <name> <lon,lat;lon,lat;...>.");
+                    string kindName = Option(args, "--kind") ?? "tree";
+                    int kindIndex = Array.IndexOf(Cover.Names, kindName.ToLowerInvariant());
+                    if (kindIndex < 0) throw new ArgumentException($"Unknown kind \"{kindName}\".");
+                    return BandFix.Run(SurfaceRecipe.Load(positional[0]), positional[1], BandFix.ParseOutline(positional[2]), (byte)kindIndex, Option(args, "--share") is { } share ? Number(share) : 1.0,
+                        Option(args, "--seam") is { } seamLine ? BandFix.ParseOutline(seamLine) : null, Option(args, "--line-width") is { } lw ? Number(lw) : 0);
+                }
+                case "deblock":
+                {
+                    // terrain deblock <surface recipe.json> --scan <w,s,e,n> [--cell 0.5] [--min 2.0] [--csv out.csv] [--except <patch>]: finds the
+                    // squares of JPEG compression in the 500 m picture; terrain deblock <surface recipe.json> <name> <w,s,e,n>:
+                    // smooths them in a box, as a picture patch deblock_<name> (Deblock).
+                    if (positional.Count < 1) throw new ArgumentException("deblock needs: <surface recipe.json> --scan <w,s,e,n>, or <surface recipe.json> <name> <w,s,e,n>.");
+                    SurfaceRecipe dr = SurfaceRecipe.Load(positional[0]);
+                    if (Option(args, "--phases") is { } phaseBox) return Deblock.Phases(dr, phaseBox.Split(',').Select(Number).ToArray());
+                    if (Option(args, "--scan") is { } deblockBox)
+                        return Deblock.Scan(dr, deblockBox.Split(',').Select(Number).ToArray(), Option(args, "--cell") is { } cell ? Number(cell) : 0.5,
+                            Option(args, "--min") is { } min ? Number(min) : 2.0, Option(args, "--csv"), Option(args, "--except"));
+                    if (positional.Count < 3) throw new ArgumentException("deblock needs: <surface recipe.json> <name> <w,s,e,n>.");
+                    return Deblock.Run(dr, positional[1], positional[2].Split(',').Select(Number).ToArray());
+                }
+                case "picture":
+                {
+                    // terrain picture <surface recipe.json> <w,s,e,n> <out.png> [--sharp] [--contrast N]:
+                    // a box of the raw colour picture (the 2 km one, or with --sharp the 500 m one),
+                    // to see what is in the source rather than in the packs.
+                    if (positional.Count < 3) throw new ArgumentException("picture needs: <surface recipe.json> <w,s,e,n> <out.png>.");
+                    SurfaceRecipe pr = SurfaceRecipe.Load(positional[0]);
+                    double[] box = positional[1].Split(',').Select(Number).ToArray();
+                    // --images a.png;b.png;...: other 2 km pictures instead of the recipe's; with
+                    // --median, each pixel takes the colour of the picture whose brightness there is
+                    // the median of all of them (a whole colour from one picture, not mixed channels).
+                    var paths = Option(args, "--images")?.Split(';') ?? new[] { pr.Resolve(pr.ColourImage) };
+                    var pictures = paths.Select(p => { byte[] px = PngImage.ReadRgb(p, out int ww, out int hh); return (IWorldPicture)new ImagePicture(px, ww, hh); }).ToList();
+                    IWorldPicture pic = pictures[0];
+                    if (args.Contains("--median") && pictures.Count > 1) pic = new MedianPicture(pictures);
+                    bool sharpWanted = args.Contains("--sharp");
+                    IWorldPicture coarseOriginal = pic;
+                    if (sharpWanted) pic = new TiledPicture(pr.Resolve(pr.DetailImages), pic, new BlockCache(1L << 30));
+                    // --patched: with the recipe's picture patches laid over (PicturePatches).
+                    if (args.Contains("--patched") && !string.IsNullOrWhiteSpace(pr.PictureEdits))
+                    {
+                        var fixes = PicturePatches.Load(pr.Resolve(pr.PictureEdits));
+                        pic = sharpWanted ? new PatchedPicture(pic, fixes) : new PatchedPicture(pic, fixes, new TiledPicture(pr.Resolve(pr.DetailImages), coarseOriginal, new BlockCache(1L << 30)));
+                    }
+
+                    double contrast = Option(args, "--contrast") is { } ct ? Number(ct) : 1.0;
+                    long x0 = (long)Math.Floor((box[0] + 180) * pic.PerDegree), x1 = (long)Math.Ceiling((box[2] + 180) * pic.PerDegree);
+                    long y0 = (long)Math.Floor((90 - box[3]) * pic.PerDegree), y1 = (long)Math.Ceiling((90 - box[1]) * pic.PerDegree);
+                    int cwid = (int)(x1 - x0), chei = (int)(y1 - y0);
+
+                    // --export: the raw pixels as a patch to edit (PicturePatches), with its position file.
+                    if (args.Contains("--export"))
+                    {
+                        var raw = new byte[(long)cwid * chei * 3];
+                        for (long y = y0; y < y1; y++)
+                        {
+                            for (long x = x0; x < x1; x++)
+                            {
+                                if (!pic.TryGet(x, y, out byte r, out byte g, out byte b)) continue;
+                                long i = ((y - y0) * cwid + (x - x0)) * 3;
+                                raw[i] = r; raw[i + 1] = g; raw[i + 2] = b;
+                            }
+                        }
+
+                        string full = Path.GetFullPath(positional[2]);
+                        PicturePatches.Save(Path.GetDirectoryName(full)!, Path.GetFileNameWithoutExtension(full), sharpWanted ? "500m" : "2km", x0, y0, cwid, chei, raw, null);
+                        Console.WriteLine($"{cwid} x {chei} pixels exported to {full}, with its position in {Path.ChangeExtension(full, ".json")}");
+                        return 0;
+                    }
+
+                    // --highpass KM: only the light and dark against the average over about KM km,
+                    // as grey, to find seams and other straight edges. With --forest, only forest
+                    // counts, smoothed over about 4 km, so the strips between satellite passes stand
+                    // out from the fields and rivers (other ground is mid grey).
+                    if (Option(args, "--highpass") is { } hp)
+                    {
+                        double pxKm = 111.195 / pic.PerDegree;
+                        int radius = Math.Max(1, (int)Math.Round(Number(hp) / pxKm / 3));
+                        bool forestOnly = args.Contains("--forest");
+                        using LandCover hpCover = forestOnly ? new LandCover(pr.Resolve(pr.LandCover), 1L << 30) : null;
+                        double coverRatio = forestOnly ? hpCover.PixelsPerDegree / pic.PerDegree : 0;
+                        var kindBuffer = new byte[1];
+                        var light = new float[cwid * chei];
+                        var weight = new float[cwid * chei];
+                        for (long y = y0; y < y1; y++)
+                        {
+                            for (long x = x0; x < x1; x++)
+                            {
+                                if (!pic.TryGet(x, y, out byte r, out byte g, out byte b)) continue;
+                                if (forestOnly)
+                                {
+                                    hpCover.Read((long)Math.Floor((x + 0.5) * coverRatio), (long)Math.Floor((y + 0.5) * coverRatio), 1, 1, kindBuffer);
+                                    if (kindBuffer[0] != Cover.Tree) continue;
+                                }
+
+                                long i = (y - y0) * cwid + (x - x0);
+                                light[i] = MathF.Log(1 + r * 0.3f + g * 0.6f + b * 0.1f);
+                                weight[i] = 1;
+                            }
+                        }
+
+                        float[] Smooth(float[] values, int rad)
+                        {
+                            var v = (float[])values.Clone();
+                            var w = (float[])weight.Clone();
+                            for (int i = 0; i < v.Length; i++) v[i] *= w[i];
+                            for (int pass = 0; pass < 3; pass++) { Filters.BoxBlur(v, cwid, chei, rad); Filters.BoxBlur(w, cwid, chei, rad); }
+                            for (int i = 0; i < v.Length; i++) v[i] = w[i] > 0.05f ? v[i] / w[i] : float.NaN;
+                            return v;
+                        }
+
+                        float[] fine = forestOnly ? Smooth(light, Math.Max(1, (int)Math.Round(4 / pxKm / 3))) : light;
+                        float[] smooth = Smooth(light, radius);
+                        var grey = new Canvas(cwid, chei, (128, 128, 128));
+                        for (int i = 0; i < light.Length; i++)
+                        {
+                            if (float.IsNaN(fine[i]) || float.IsNaN(smooth[i])) continue;
+                            byte v = (byte)Math.Clamp(128 + (fine[i] - smooth[i]) * 255 * contrast, 0, 255);
+                            grey.Set(i % cwid, i / cwid, (v, v, v));
+                        }
+
+                        grey.SavePng(positional[2]);
+                        Console.WriteLine($"{cwid} x {chei} pixels of light and dark written to {positional[2]}");
+                        return 0;
+                    }
+                    double mean = 0; long count = 0;
+                    for (long y = y0; y < y1; y += 4) for (long x = x0; x < x1; x += 4) if (pic.TryGet(x, y, out _, out byte gg, out _)) { mean += gg; count++; }
+                    mean /= Math.Max(count, 1);
+                    var canvas = new Canvas(cwid, chei, (0, 0, 0));
+                    byte Stretch(byte v) => (byte)Math.Clamp(mean + (v - mean) * contrast, 0, 255);
+                    for (long y = y0; y < y1; y++)
+                    {
+                        for (long x = x0; x < x1; x++)
+                        {
+                            if (!pic.TryGet(x, y, out byte r, out byte g, out byte b)) continue;
+                            canvas.Set((int)(x - x0), (int)(y - y0), (Stretch(r), Stretch(g), Stretch(b)));
+                        }
+                    }
+
+                    canvas.SavePng(positional[2]);
+                    Console.WriteLine($"{cwid} x {chei} pixels written to {positional[2]}");
+                    return 0;
+                }
+                case "eramap":
+                    if (positional.Count < 3) throw new ArgumentException("eramap needs: <worldcover folder> <edits folder> <out.png>.");
+                    return EraEdits.ChangeMap(positional[0], positional[1], positional[2]);
+                case "era":
+                    if (positional.Count < 1) throw new ArgumentException("era needs an era recipe file.");
+                    if (args.Contains("--changed") || args.Contains("--record")) return EraEdits.RunChanged(EraRecipe.Load(positional[0]), args.Contains("--record"));
+                    return EraEdits.Run(EraRecipe.Load(positional[0]), towns: !args.Contains("--no-towns"), farmland: !args.Contains("--no-farmland"),
+                        region: Option(args, "--region")?.Split(';').Select(box => box.Split(',').Select(Number).ToArray()).ToArray(), from: Option(args, "--from"));
                 case "bland": return Bland(args, positional);
-                case "compare": return Compare(positional);
+                case "compare":
+                    if (Option(args, "--tile") is { } tilePath) return CompareTile(positional, tilePath);
+                    return Compare(positional);
                 case "blandmap": return BlandMapCommand(args, positional);
                 case "groundtex": return GroundTexturesCommand(args, positional);
                 case "samplepick":
@@ -152,6 +640,14 @@ public static class Program
         }
     }
 
+    /// <summary>--months 1,7, or all twelve.</summary>
+    private static int[] Months(string[] args) =>
+        Option(args, "--months") is { } months ? months.Split(',').Select(int.Parse).ToArray() : Enumerable.Range(1, 12).ToArray();
+
+    /// <summary>--region w,s,e,n[;w,s,e,n...], or the whole world.</summary>
+    private static List<(double W, double S, double E, double N)> Regions(string[] args) =>
+        Option(args, "--region") is { } boxes ? boxes.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(b => Seasons.ParseBox(b)).ToList() : Seasons.World;
+
     private static string Option(string[] args, string name)
     {
         int at = Array.IndexOf(args, name);
@@ -168,7 +664,70 @@ public static class Program
         bool clean = args.Contains("--clean");
         int threads = int.TryParse(Option(args, "--threads"), out int t) ? t : Math.Max(1, Environment.ProcessorCount - 2);
 
-        if (Directory.Exists(output))
+        // --changed: an update over whatever the sources changed since the last bake (the 1946
+        // valleys, usually); --record: write down the sources as they are.
+        string manifestPath = Path.Combine(output, InputManifest.FileName);
+        string updateText = Option(args, "--update");
+        bool changedRun = args.Contains("--changed");
+        InputManifest manifest = null;
+        if (changedRun || args.Contains("--record") || (updateText == null && recipe.OnlyBounds == null))
+        {
+            var checkTimer = Stopwatch.StartNew();
+            InputManifest before = InputManifest.Load(manifestPath);
+            manifest = InputManifest.ForHeights(recipe, before);
+            if (args.Contains("--record"))
+            {
+                manifest.Save(manifestPath);
+                Console.WriteLine($"Wrote down the {manifest.Count} sources as they are in {manifestPath}, in {checkTimer.Elapsed.TotalSeconds:0.0} s.");
+                return 0;
+            }
+
+            if (changedRun)
+            {
+                if (updateText != null || clean) throw new ArgumentException("--changed finds its own boxes; leave out --update and --clean.");
+                if (before == null)
+                {
+                    throw new InvalidDataException($"--changed compares with the sources of the last bake, written down in {manifestPath}, and there are none. " +
+                        "Bake in full once, or add --record instead if the pack already matches the sources.");
+                }
+
+                var (changed, global) = manifest.Changes(before);
+                Console.WriteLine($"  checked {manifest.Count} sources in {checkTimer.Elapsed.TotalSeconds:0.0} s");
+                if (global.Count > 0)
+                {
+                    Console.WriteLine("  these sources apply everywhere and changed, so only a full bake will do (terrain bake ... --clean):");
+                    foreach (string g in global) Console.WriteLine($"    {g}");
+                    return 1;
+                }
+
+                if (changed.Count == 0)
+                {
+                    Console.WriteLine("Heights: nothing changed since the last bake.");
+                    return 0;
+                }
+
+                double[][] boxes = InputManifest.Merge(changed, 0.05);
+                Console.WriteLine($"  {changed.Count} sources changed: updating {boxes.Length} boxes, {InputManifest.WorldShare(boxes):0.0%} of the world");
+                updateText = InputManifest.Describe(boxes);
+            }
+        }
+
+        // --update w,s,e,n[;w,s,e,n...]: rebake only those boxes into the existing pack.
+        double[][] update = updateText?.Split(';').Select(box => box.Split(',').Select(Number).ToArray()).ToArray();
+        if (update != null)
+        {
+            if (update.Any(box => box.Length != 4 || box[0] >= box[2] || box[1] >= box[3]))
+            {
+                throw new ArgumentException("--update needs west,south,east,north, or several boxes separated by semicolons.");
+            }
+
+            if (clean) throw new ArgumentException("Use --update or --clean, not both.");
+            if (recipe.OnlyBounds != null) throw new ArgumentException("--update can't be used with a recipe's onlyBounds.");
+            update = PackUpdate.Snap(update);
+            Console.WriteLine("  update: rebaking " + string.Join("; ", update.Select(b => $"{b[0]:0.###},{b[1]:0.###},{b[2]:0.###},{b[3]:0.###}")) +
+                              $" (widened to whole level {PackUpdate.SnapLevel} tiles) into the existing pack");
+        }
+        else if (Directory.Exists(output))
         {
             var levelFolders = Directory.EnumerateDirectories(output)
                 .Where(folder => int.TryParse(Path.GetFileName(folder), out _)).ToList();
@@ -206,14 +765,25 @@ public static class Program
                 layer = new SquareLimitedSource(layer, SquareLimitedSource.ReadSquares(recipe.Resolve(settings.Squares)));
             }
 
+            if (settings.FeatherKm > 0)
+            {
+                // The squares it covers: its files', and only those on its list if it has one.
+                var featherFolder = (layer as SquareLimitedSource)?.Inner as TiffFolderSource ?? layer as TiffFolderSource
+                             ?? throw new InvalidDataException("featherKm needs a source that is a folder of 1 x 1 degree files.");
+                HashSet<(int Lat, int Lon)> covered = featherFolder.Squares();
+                if (layer is SquareLimitedSource limited) covered.IntersectWith(limited.SquareSet);
+                layer = new FeatheredSource(layer, covered, settings.FeatherKm);
+            }
+
             string files = layer is TiffFolderSource folder ? $", {folder.FileCount} files" : "";
             Console.WriteLine($"  source: {layer.Name}{files}, lon {layer.West:0.##}..{layer.East:0.##}, " +
                               $"lat {layer.South:0.##}..{layer.North:0.##}, detail to level {layer.NativeLevel}");
             layers.Add(layer);
         }
 
-        new Baker(recipe, new LayeredSource(layers)).Run(threads);
+        new Baker(recipe, new LayeredSource(layers), update).Run(threads);
         foreach (IElevationSource layer in layers) (layer as IDisposable)?.Dispose();
+        if (manifest != null) manifest.Save(manifestPath);
         return 0;
     }
 
@@ -274,6 +844,41 @@ public static class Program
     }
 
     /// <summary>terrain compare: how two height packs differ, tile by tile.</summary>
+    /// <summary>
+    /// terrain compare <pack> <pack> --tile level/x/y: where the heights of one tile differ, and
+    /// the place of the biggest difference.
+    /// </summary>
+    private static int CompareTile(List<string> positional, string tilePath)
+    {
+        if (positional.Count < 2) throw new ArgumentException("compare --tile needs two pack folders.");
+        string file = tilePath.Replace('\\', '/').TrimEnd('/') + HeightTile.FileExtension;
+        float[] x = HeightTile.Decode(File.ReadAllBytes(Path.Combine(positional[0], file))).Heights;
+        float[] y = HeightTile.Decode(File.ReadAllBytes(Path.Combine(positional[1], file))).Heights;
+        string[] parts = tilePath.Split('/', '\\');
+        var id = new TileId(int.Parse(parts[0]), int.Parse(parts[1]), int.Parse(parts[2]));
+        const int n = HeightTile.Samples;
+        double step = id.SizeDeg / HeightTile.Intervals;
+        int over50 = 0, worstAt = 0;
+        double worst = 0;
+        for (int i = 0; i < x.Length; i++)
+        {
+            double d = Math.Abs(x[i] - y[i]);
+            if (d > 50) over50++;
+            if (d > worst) { worst = d; worstAt = i; }
+        }
+
+        int row = worstAt / n, column = worstAt % n;
+        Console.WriteLine($"{over50} samples differ by more than 50 m; the most, {worst:0} m ({x[worstAt]:0} -> {y[worstAt]:0}), " +
+                          $"at {id.West + column * step:0.0000} E, {id.South + row * step:0.0000} N (row {row}, column {column})");
+        for (int r = Math.Min(row + 2, n - 1); r >= Math.Max(row - 2, 0); r--)
+        {
+            for (int c = Math.Max(column - 3, 0); c <= Math.Min(column + 3, n - 1); c++) Console.Write($"{x[r * n + c],6:0}/{y[r * n + c],-6:0}");
+            Console.WriteLine();
+        }
+
+        return 0;
+    }
+
     private static int Compare(List<string> positional)
     {
         if (positional.Count < 2) throw new ArgumentException("compare needs two pack folders.");
@@ -460,6 +1065,56 @@ public static class Program
         // One box, or several separated by semicolons: w,s,e,n;w,s,e,n
         string updateBoxes = Option(args, "--update");
         if (updateBoxes != null && Option(args, "--region") != null) throw new ArgumentException("Use --region or --update, not both.");
+
+        // --changed: an update over whatever the inputs changed since the last bake (InputManifest);
+        // --record: write down the inputs as they are, for packs that already match them.
+        string manifestPath = Path.Combine(recipe.Resolve(recipe.CoverOutput), InputManifest.FileName);
+        InputManifest manifest = null;
+        bool changedRun = args.Contains("--changed");
+        if (changedRun || args.Contains("--record") || (updateBoxes == null && Option(args, "--region") == null && !args.Contains("--detail-only")))
+        {
+            var timer = Stopwatch.StartNew();
+            InputManifest before = InputManifest.Load(manifestPath);
+            manifest = InputManifest.ForSurface(recipe, before);
+            if (args.Contains("--record"))
+            {
+                manifest.Save(manifestPath);
+                Console.WriteLine($"Wrote down the {manifest.Count} inputs as they are in {manifestPath}, in {timer.Elapsed.TotalSeconds:0.0} s.");
+                return 0;
+            }
+
+            if (changedRun)
+            {
+                if (updateBoxes != null || Option(args, "--region") != null) throw new ArgumentException("--changed finds its own boxes; leave out --update and --region.");
+                if (before == null)
+                {
+                    throw new InvalidDataException($"--changed compares with the inputs of the last bake, written down in {manifestPath}, and there are none. " +
+                        "Bake in full once, or add --record instead if the packs already match the inputs.");
+                }
+
+                var (changed, global) = manifest.Changes(before);
+                Console.WriteLine($"  checked {manifest.Count} inputs in {timer.Elapsed.TotalSeconds:0.0} s");
+                if (global.Count > 0)
+                {
+                    Console.WriteLine("  these inputs apply everywhere and changed, so only a full bake will do (terrain surface ... --clean):");
+                    foreach (string g in global) Console.WriteLine($"    {g}");
+                    return 1;
+                }
+
+                if (changed.Count == 0)
+                {
+                    Console.WriteLine("Surface: nothing changed since the last bake.");
+                    return 0;
+                }
+
+                // The colour detail of a changed place is averaged from the land up to about half a
+                // degree round it, so the boxes reach that far.
+                double[][] boxes = InputManifest.Merge(changed, 0.6);
+                Console.WriteLine($"  {changed.Count} inputs changed: updating {boxes.Length} boxes, {InputManifest.WorldShare(boxes):0.0%} of the world");
+                updateBoxes = InputManifest.Describe(boxes);
+            }
+        }
+
         double[][] region = (updateBoxes ?? Option(args, "--region"))?.Split(';').Select(box => box.Split(',').Select(Number).ToArray()).ToArray();
         if (region != null && region.Any(box => box.Length != 4 || box[0] >= box[2] || box[1] >= box[3]))
         {
@@ -497,15 +1152,50 @@ public static class Program
                 throw new IOException($"{output} already holds tiles. Add --clean to replace them, or change the recipe's output folders.");
             }
 
-            foreach (string folder in levelFolders) Directory.Delete(folder, recursive: true);
+            // A --region bake is for trying settings and clears its folders; a full bake leaves them
+            // alone until it has finished (below).
+            if (region != null) foreach (string folder in levelFolders) Directory.Delete(folder, recursive: true);
         }
 
-        using var cover = new LandCover(recipe.Resolve(recipe.LandCover), 3L << 30);
+        // A full bake builds each pack in a fresh folder beside it (cover_next and so on) and swaps
+        // them in only when everything is done, so the game keeps working packs during the half hour,
+        // and a bake that is stopped or crashes changes nothing. On 2026-12-02 one that cleared its
+        // folders first was stopped a few minutes in, and left the game with a third of its land
+        // cover, colour and water tiles and no colour detail at all.
+        string colourCache = recipe.Resolve(recipe.ColourCache ?? Path.ChangeExtension(recipe.Resolve(recipe.ColourOutput), ".colours.bin"));
+        var swaps = new List<(string Next, string Final)>();
+        if (!update && region == null)
+        {
+            string Next(string folder)
+            {
+                string next = folder.TrimEnd('/', '\\') + "_next";
+                if (Directory.Exists(next)) Directory.Delete(next, recursive: true);
+                swaps.Add((next, folder));
+                return next;
+            }
+
+            if (!detailOnly)
+            {
+                recipe.CoverOutput = Next(recipe.Resolve(recipe.CoverOutput));
+                recipe.ColourOutput = Next(recipe.Resolve(recipe.ColourOutput));
+                recipe.WaterOutput = Next(recipe.Resolve(recipe.WaterOutput));
+            }
+
+            recipe.DetailOutput = Next(recipe.Resolve(recipe.DetailOutput));
+            Console.WriteLine($"  baking into {string.Join(", ", swaps.Select(s => Path.GetFileName(s.Next)))}, swapped in when done");
+        }
+
+        string coverEdits = string.IsNullOrWhiteSpace(recipe.LandCoverEdits) ? null : recipe.Resolve(recipe.LandCoverEdits);
+        using var cover = new LandCover(recipe.Resolve(recipe.LandCover), 3L << 30, coverEdits);
         Console.WriteLine($"  land cover: {cover.FileCount} files, {cover.PixelsPerDegree} pixels per degree ({111_195.0 / cover.PixelsPerDegree:0} m)");
+        // The unedited land cover: the colours are measured from it, since the picture shows 2021,
+        // and the detail leaves out places whose ground was changed.
+        using LandCover original = cover.HasEdits ? new LandCover(recipe.Resolve(recipe.LandCover), 512L << 20) : null;
+        if (original != null) Console.WriteLine($"  edited land cover from {coverEdits}");
 
         string imagePath = recipe.Resolve(recipe.ColourImage);
         byte[] picture = PngImage.ReadRgb(imagePath, out int width, out int height);
-        string cache = recipe.Resolve(recipe.ColourCache ?? Path.ChangeExtension(recipe.Resolve(recipe.ColourOutput), ".colours.bin"));
+        string cache = colourCache;
         ColourTable colours;
         if (File.Exists(cache) && !args.Contains("--recolour"))
         {
@@ -515,7 +1205,7 @@ public static class Program
         else
         {
             Console.WriteLine($"  measuring the colour of each kind of ground from {Path.GetFileName(imagePath)}");
-            colours = ColourTable.Measure(cover, picture, width, height, recipe.ColourRadiusKm, threads);
+            colours = ColourTable.Measure(original ?? cover, picture, width, height, recipe.ColourRadiusKm, threads, recipe.ColourForestCap);
             Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
             colours.Save(cache);
             colours.SavePreview(Path.ChangeExtension(cache, ".png"));
@@ -530,11 +1220,29 @@ public static class Program
             colours.SetEverywhere(index, rgb[0], rgb[1], rgb[2]);
         }
 
+        // A repainted cover_colours.png: the distant colour follows it, the detail stays measured
+        // against the colours as they were, so the pattern is the ground's own at every zoom.
+        ColourTable distantColours = colours;
+        string colourEdits = string.IsNullOrWhiteSpace(recipe.CoverColourEdits) ? null : recipe.Resolve(recipe.CoverColourEdits);
+        if (colourEdits != null)
+        {
+            byte[] edited = PngImage.ReadRgb(colourEdits, out _, out _);
+            distantColours = colours.WithAtlasEdits(edited, out int changed);
+            Console.WriteLine($"  repainted colours: {colourEdits}, {changed} of {ColourTable.AtlasWidth * ColourTable.AtlasHeight * Cover.Count} pixels changed");
+        }
+
         var blocks = new BlockCache(1L << 30);
         string elevationPath = recipe.Resolve(recipe.Elevation.Path ?? throw new InvalidDataException("The elevation source needs a \"path\"."));
         IElevationSource elevation = Directory.Exists(elevationPath)
             ? new TiffFolderSource(elevationPath, blocks, recipe.Elevation)
             : new TiffElevationSource(elevationPath, blocks, recipe.Elevation);
+        string levelsPath = string.IsNullOrWhiteSpace(recipe.ElevationEdits) ? null : recipe.Resolve(recipe.ElevationEdits);
+        if (levelsPath != null && Directory.Exists(levelsPath) && Directory.EnumerateFiles(levelsPath, "*.tif").Any())
+        {
+            elevation = new OverlaidElevation(new TiffFolderSource(levelsPath, blocks, recipe.Elevation with { Path = levelsPath }), elevation);
+            Console.WriteLine($"  lake water levels from {levelsPath}");
+        }
+
         using LandCover fill = string.IsNullOrWhiteSpace(recipe.LandCoverFill)
             ? null
             : new LandCover(recipe.Resolve(recipe.LandCoverFill), 256L << 20);
@@ -552,7 +1260,12 @@ public static class Program
             ? null
             : SquareLimitedSource.ReadSquares(recipe.Resolve(recipe.OpenSquares));
         if (openSquares != null) Console.WriteLine($"  open ground: {openSquares.Count} squares, blended colour to level {recipe.ColourOpenMaxLevel} there");
-        if (!detailOnly) new SurfaceBaker(recipe, cover, colours, elevation, region, fill, update, openSquares).Run(threads);
+        if (!detailOnly)
+        {
+            new SurfaceBaker(recipe, cover, distantColours, elevation, region, fill, update, openSquares).Run(threads);
+            // The game draws the close view from exactly what was painted.
+            if (colourEdits != null) File.Copy(colourEdits, Path.Combine(recipe.Resolve(recipe.CoverOutput), ColourTable.AtlasFileName), true);
+        }
         IWorldPicture detailPicture = new ImagePicture(picture, width, height);
         IWorldPicture sharpPicture = null;
         HashSet<(int Lat, int Lon)> fineSquares = null;
@@ -560,7 +1273,11 @@ public static class Program
         {
             var sharp = new TiledPicture(recipe.Resolve(recipe.DetailImages), detailPicture, new BlockCache(1L << 30));
             Console.WriteLine($"  sharper pictures for the detail: {sharp.PartCount}, {111_195.0 / sharp.PerDegree:0} m a pixel");
-            if (string.IsNullOrWhiteSpace(recipe.DetailFineSquares) && openSquares == null) detailPicture = sharp;
+            if (recipe.DetailImagesEverywhere || (string.IsNullOrWhiteSpace(recipe.DetailFineSquares) && openSquares == null))
+            {
+                detailPicture = sharp;
+                Console.WriteLine($"  used for every detail tile, to level {recipe.DetailMaxLevel}");
+            }
             else
             {
                 // The sharper picture goes deeper in the bland squares, on open ground and in the
@@ -582,8 +1299,53 @@ public static class Program
             }
         }
 
-        new DetailBaker(recipe, cover, colours, elevation, detailPicture, region, sharpPicture, fineSquares, update).Run(threads);
+        // Finer light and dark within each kind below DetailMaxLevel in the listed squares, over the
+        // sharper pictures everywhere above it (DetailBaker.FineRatio).
+        if (!string.IsNullOrWhiteSpace(recipe.DetailFineImages))
+        {
+            if (string.IsNullOrWhiteSpace(recipe.DetailFineSquares)) throw new InvalidDataException("detailFineImages needs detailFineSquares.");
+            var finer = new TiledPicture(recipe.Resolve(recipe.DetailFineImages), null, new BlockCache(1L << 30));
+            sharpPicture = finer;
+            fineSquares = SquareLimitedSource.ReadSquares(recipe.Resolve(recipe.DetailFineSquares));
+            Console.WriteLine($"  finer pictures: {finer.PartCount}, {111_195.0 / finer.PerDegree:0} m a pixel, levels {recipe.DetailMaxLevel + 1}-{recipe.DetailFineMaxLevel} in {fineSquares.Count} squares");
+        }
+
+        // Hand-made fixes to the colour picture (PicturePatches), laid over it for the detail only.
+        if (!string.IsNullOrWhiteSpace(recipe.PictureEdits))
+        {
+            var pictureFixes = PicturePatches.Load(recipe.Resolve(recipe.PictureEdits));
+            if (pictureFixes.All.Count > 0)
+            {
+                IWorldPicture sharpOriginal = sharpPicture ?? (detailPicture is TiledPicture ? detailPicture : null);
+                if (sharpPicture != null)
+                {
+                    detailPicture = new PatchedPicture(detailPicture, pictureFixes, sharpOriginal);
+                    sharpPicture = new PatchedPicture(sharpPicture, pictureFixes);
+                }
+                else detailPicture = new PatchedPicture(detailPicture, pictureFixes);
+                Console.WriteLine($"  picture patches: {pictureFixes.All.Count} from {recipe.Resolve(recipe.PictureEdits)}");
+            }
+        }
+
+        PatchMap patches = coverEdits != null && File.Exists(Path.Combine(coverEdits, PatchMap.FileName))
+            ? PatchMap.Load(Path.Combine(coverEdits, PatchMap.FileName), cover.PixelsPerDegree)
+            : null;
+        if (patches != null) Console.WriteLine($"  detail of drained ground copied from where its land was ({patches.Count} patches)");
+        new DetailBaker(recipe, cover, colours, elevation, detailPicture, region, sharpPicture, fineSquares, update, original, patches).Run(threads);
         (elevation as IDisposable)?.Dispose();
+        foreach (var (next, final) in swaps)
+        {
+            string old = final.TrimEnd('/', '\\') + "_old";
+            if (Directory.Exists(old)) Directory.Delete(old, recursive: true);
+            if (Directory.Exists(final)) Directory.Move(final, old);
+            Directory.Move(next, final);
+            if (Directory.Exists(old)) Directory.Delete(old, recursive: true);
+        }
+
+        if (swaps.Count > 0) Console.WriteLine("  swapped the new packs in");
+
+        // A full bake, or one that took in every change, matches its inputs: written down for the next --changed.
+        if (manifest != null && (changedRun || swaps.Count > 0)) manifest.Save(manifestPath);
         return 0;
     }
 

@@ -25,10 +25,57 @@ uniform sampler2DArray water_tiles : filter_linear, repeat_disable;
 uniform sampler2DArray detail_tiles : filter_linear, repeat_disable;
 // The colour of each kind of ground round the world: one map per kind, half a degree per pixel.
 uniform sampler2DArray cover_colours : source_color, filter_linear, repeat_enable;
+// Seasons (a test, terrain seasons): how much each kind's colour changes in two months (as
+// cover_colours, one map per kind), how much the distant colour changes (one world map), and how
+// far the date is from the first month to the second. Stored as 0.5 + log2(change) / 6, so 0.5
+// (128) is no change. season_far_everywhere: the distant map is a place's own change and applies
+// to the land at every zoom (the kinds then get none).
+uniform bool use_seasons = false;
+uniform sampler2DArray season_kind_a : filter_linear, repeat_enable;
+uniform sampler2DArray season_kind_b : filter_linear, repeat_enable;
+uniform sampler2D season_far_a : filter_linear, repeat_enable;
+uniform sampler2D season_far_b : filter_linear, repeat_enable;
+uniform float season_blend : hint_range(0.0, 1.0) = 0.0;
+uniform bool season_far_everywhere = false;
+// The cell's own change over what its kinds predict (terrain seasons, adjust_MM, the same
+// encoding), so up close the kinds carry a place's own greening or browning too, as the far map
+// does. Half to twice.
+uniform bool use_season_adjust = false;
+uniform sampler2D season_adjust_a : filter_linear, repeat_enable;
+uniform sampler2D season_adjust_b : filter_linear, repeat_enable;
+// Seasonal snow (terrain snow): the share of the ground under snow in the two months (grey).
+// Not all of it shows from above: snow_cover_visibility is the cell's average (far away the
+// game draws the share times that), snow_tree_visibility the trees' own (measured: dense spruce
+// hides most, leafless larch little). Up close each kind shows the share times its own
+// visibility, snow_visibility (read from visibility.txt), or the trees' map.
+uniform bool use_snow = false;
+uniform sampler2D snow_a : filter_linear, repeat_enable;
+uniform sampler2D snow_b : filter_linear, repeat_enable;
+uniform sampler2D snow_cover_visibility : filter_linear, repeat_enable;
+uniform sampler2D snow_tree_visibility : filter_linear, repeat_enable;
+uniform vec3 snow_colour : source_color = vec3(0.90, 0.92, 0.95);
+uniform float snow_visibility[11];
+// How much of the close-up detail shows on snow among trees: the canopy's pattern (denser stands
+// hide more snow) instead of an even grey. 0 none, 1 as on bare ground.
+uniform float snow_forest_texture = 1.5;
+// Snow on little of the ground fades out (x = where it starts to show, y = where it shows in
+// full; the renderer sets 0.1, 0.6), so a place snowy only now and then does not get a thin white
+// wash. Off when y <= x.
+uniform vec2 snow_curve = vec2(0.0);
+// Red is sand, green is rock, and blue marks where baked bare-ground colour stays visible up close.
+uniform sampler2D authored_materials : filter_linear, repeat_enable;
+uniform bool use_authored_materials = false;
+// True when the material map's alpha holds how sure the measured colour is (automatic areas).
+// Blue is then the share of ground with measured detail; without alpha, blue serves for both.
+uniform bool authored_has_confidence = false;
+uniform bool show_authored_grain = true;
 uniform bool use_surface = false;
 // For comparing what each pack adds (the screenshot test's --no-cover, --no-detail, --no-relief).
 uniform bool show_cover = true;
 uniform bool show_detail = true;
+uniform bool use_satellite_detail = true;
+// How strongly the light and dark pattern shows (a test: 1 as baked, 2 doubles its contrast).
+uniform float pattern_contrast = 1.0;
 // false: the land's distant colour becomes a plain grey, so only the detail's variation shows.
 uniform bool show_distant_colour = true;
 
@@ -51,6 +98,7 @@ uniform float ground_kind_km[11];
 uniform float ground_texture_far_km = 0.35;
 // false: lay the texture plainly, repeated, without hexagons (for testing).
 uniform bool ground_hexagons = true;
+const float COVER_SNOW = 6.0;
 const float COVER_WATER = 7.0;
 uniform float radius_km = 6371.0;
 uniform float view_lat = 0.0;
@@ -198,10 +246,46 @@ float relief_shade(float lat) {
 	return dot(normal, light) / light.z;
 }
 
+// A stored seasonal change (0-1, see season_kind_a) as a multiplier: 128 is 1, the range 1/8 to 8.
+vec3 season_gain(vec3 stored) {
+	return exp2((stored * 255.0 - 128.0) / 127.0 * 3.0);
+}
+
 // The colour of one kind of ground at a place.
 vec3 kind_colour(float kind, float lon, float lat) {
 	vec2 uv = vec2(lon / TAU + 0.5, clamp(0.5 - lat / PI, 0.002, 0.998));
-	return textureLod(cover_colours, vec3(uv, kind), 0.0).rgb;
+	vec3 colour = textureLod(cover_colours, vec3(uv, kind), 0.0).rgb;
+	if (use_seasons) {
+		vec3 a = textureLod(season_kind_a, vec3(uv, kind), 0.0).rgb;
+		vec3 b = textureLod(season_kind_b, vec3(uv, kind), 0.0).rgb;
+		colour *= season_gain(mix(a, b, season_blend));
+	}
+	return colour;
+}
+
+// The snow for the date at a place: x the share of the ground under snow, y how much of it shows
+// from above on average, z how much of it shows through the trees.
+vec3 season_snow(float lon, float lat) {
+	vec2 uv = vec2(lon / TAU + 0.5, clamp(0.5 - lat / PI, 0.001, 0.999));
+	float ground = mix(textureLod(snow_a, uv, 0.0).r, textureLod(snow_b, uv, 0.0).r, season_blend);
+	vec2 seen = vec2(textureLod(snow_cover_visibility, uv, 0.0).r, textureLod(snow_tree_visibility, uv, 0.0).r);
+	return vec3(ground, seen);
+}
+
+// The kinds' extra change for the date at a place (see season_adjust_a).
+vec3 season_adjust(float lon, float lat) {
+	vec2 uv = vec2(lon / TAU + 0.5, clamp(0.5 - lat / PI, 0.001, 0.999));
+	vec3 a = textureLod(season_adjust_a, uv, 0.0).rgb;
+	vec3 b = textureLod(season_adjust_b, uv, 0.0).rgb;
+	return season_gain(mix(a, b, season_blend));
+}
+
+// The distant colour's change for the date at a place.
+vec3 season_far(float lon, float lat) {
+	vec2 uv = vec2(lon / TAU + 0.5, clamp(0.5 - lat / PI, 0.001, 0.999));
+	vec3 a = textureLod(season_far_a, uv, 0.0).rgb;
+	vec3 b = textureLod(season_far_b, uv, 0.0).rgb;
+	return season_gain(mix(a, b, season_blend));
 }
 
 // Smooth weights for the four samples at offsets -1, 0, 1, 2 from a point a fraction f past
@@ -223,7 +307,7 @@ vec4 smooth_weights(float f) {
 // mixed, as on a mountainside of rock, grass and snow, they blend. Lone samples fade instead of
 // showing as squares. Water takes no share: the water tiles place the coast. Returns alpha 0
 // where only water is near. Matches the preview in tools/terrain/TerrainTool/SurfacePreview.cs.
-vec4 cover_land(float lon, float lat, out float dominant) {
+vec4 cover_land(float lon, float lat, float open_snow, float tree_snow, out float dominant, out float bare, out float natural, out float snow, out float trees, out float permanent_snow) {
 	// In texels (0..255), which the B-spline steps over one at a time.
 	vec2 p = clamp(cover_coord * TEXELS_PER_SAMPLE, vec2(0.0), vec2(TEXELS - 1.0));
 	vec2 base = min(floor(p), vec2(TEXELS - 2.0));
@@ -246,6 +330,11 @@ vec4 cover_land(float lon, float lat, out float dominant) {
 	}
 	vec3 colour = vec3(0.0);
 	float total = 0.0;
+	bare = 0.0;
+	natural = 0.0;
+	snow = 0.0;
+	trees = 0.0;
+	permanent_snow = 0.0;
 	dominant = -1.0;
 	float most = 0.0;
 	for (int k = 0; k < 11; k++) {
@@ -255,10 +344,20 @@ vec4 cover_land(float lon, float lat, out float dominant) {
 		}
 		if (shares[k] > 0.0) {
 			float w = pow(shares[k], cover_sharpness);
+			if (k == 0) trees = w;
+			if (k == 5) bare = w;
+			if (k == int(COVER_SNOW)) permanent_snow = w;
+			if (k == 1 || k == 2 || k == 5) natural += w;
 			colour += w * kind_colour(float(k), lon, lat);
+			snow += w * open_snow * (k == 0 ? tree_snow : snow_visibility[k]);
 			total += w;
 		}
 	}
+	bare /= max(total, 1e-6);
+	natural /= max(total, 1e-6);
+	snow /= max(total, 1e-6);
+	trees /= max(total, 1e-6);
+	permanent_snow /= max(total, 1e-6);
 	return total > 0.0 ? vec4(colour / total, 1.0) : vec4(0.0);
 }
 
@@ -472,13 +571,51 @@ float terrain_hollow() {
 	return clamp((around - height_at(height_coord)) / (metres * 0.03), -1.0, 1.0);
 }
 
-// The sea from its tone (see sea_shallow), or a lake.
-vec3 water_colour(float tone) {
+// Stable, unlit variation at country zoom. Fade each band before it becomes smaller than a few pixels.
+float authored_variation(vec3 position_km, float km_per_pixel, float strength) {
+	float broad = 1.0 - smoothstep(2.0, 5.0, km_per_pixel);
+	float medium = 1.0 - smoothstep(0.55, 1.45, km_per_pixel);
+	float variation = 0.0;
+	if (broad > 0.0) variation += gradient_noise(position_km / 24.0) * 0.085 * broad;
+	if (medium > 0.0) variation += gradient_noise(position_km / 7.0 + vec3(4.3)) * 0.075 * medium;
+	return 1.0 + variation * strength;
+}
+
+float desert_grain(vec3 position_km, vec2 materials, float km_per_pixel) {
+	float coarse = 1.0 - smoothstep(0.18, 0.55, km_per_pixel);
+	float fine = 1.0 - smoothstep(0.045, 0.14, km_per_pixel);
+	float variation = 0.0;
+	if (materials.r > 0.01) {
+		// Stretch and warp smooth bands along the dunes. Keep their mean close to the baked colour.
+		vec3 dune_position = position_km * vec3(1.0, 1.0, 0.27);
+		float warp = gradient_noise(position_km / 8.0);
+		float dunes = gradient_noise(dune_position / 1.8 + vec3(warp * 0.6));
+		variation += materials.r * (0.22 * coarse * dunes);
+		if (fine > 0.0) variation += 0.14 * fine * materials.r * gradient_noise(dune_position / 0.52);
+	}
+	if (materials.g > 0.01) {
+		float rock = gradient_noise(position_km / 2.1);
+		variation += materials.g * coarse * (0.30 * rock - 0.09 * terrain_hollow());
+		if (fine > 0.0) variation += 0.20 * fine * materials.g * gradient_noise(position_km / 0.65);
+	}
+	return 1.0 + variation;
+}
+
+// Rivers and lakes lower than this (the surface recipe's lakeAboveM) were baked with the sea's
+// tone for no depth, the bright shallow-sea colour, and those higher with the lake colour, so a
+// river crossing it changed colour in one step. Water baked with no depth now fades from the sea's
+// colour at sea level to the lake colour at this height. Real sea has a depth, and keeps its colour.
+uniform float inland_water_m = 25.0;
+
+// The sea from its tone (see sea_shallow), or a lake; metres is the ground height there.
+vec3 water_colour(float tone, float metres) {
 	if (tone > 0.998) {
 		return lake_colour;
 	}
 	vec3 colour = mix(sea_shallow, sea_shelf, smoothstep(0.02, 0.2, tone));
-	return mix(colour, sea_deep, smoothstep(0.2, 0.6, tone));
+	colour = mix(colour, sea_deep, smoothstep(0.2, 0.6, tone));
+	float inland = smoothstep(0.0, inland_water_m, metres) * (1.0 - smoothstep(0.0, 0.05, tone));
+	return mix(colour, lake_colour, inland);
 }
 
 void fragment() {
@@ -506,12 +643,30 @@ void fragment() {
 		// pixel and the edge blends, so small islands fade instead of flickering.
 		float edge = max(fwidth(cover) * coast_softness, 1e-4);
 		float wet = smoothstep(0.5 - edge, 0.5 + edge, cover);
+		vec3 authored = vec3(0.0);
+		float colour_confidence = 0.0;
+		if (use_authored_materials && km_per_pixel < 5.0 && wet < 1.0) {
+			vec2 uv = vec2(lon / TAU + 0.5, clamp(0.5 - lat / PI, 0.001, 0.999));
+			vec4 materials = textureLod(authored_materials, uv, 0.0);
+			authored = materials.rgb;
+			colour_confidence = authored_has_confidence ? materials.a : materials.b;
+		}
 
 		// Up close, where land cover samples are at least about a pixel wide, draw the kinds of
 		// ground one by one; further out, the blended colour, which is their average. The two
 		// agree on average, so the change is a sharpening, not a shift.
 		// (Derivatives are taken here, outside any branch that differs between pixels.)
 		vec3 land = show_distant_colour ? surface.rgb : vec3(0.21);
+		vec3 far_season = use_seasons ? season_far(lon, lat) : vec3(1.0);
+		// Snow: far away the share seen from above; up close, each kind's own (cover_land).
+		vec3 snow_here = use_snow ? season_snow(lon, lat) : vec3(0.0);
+		if (snow_curve.y > snow_curve.x) {
+			// Curve the ground's share.
+			snow_here.x *= smoothstep(snow_curve.x, snow_curve.y, snow_here.x);
+		}
+		float snow = snow_here.x * snow_here.y;
+		float snowy_trees = 0.0;
+		if (!season_far_everywhere) land *= far_season;
 		// Samples per pixel along the axis where they are smallest. The smooth drawing holds up
 		// to about two samples a pixel before it would shimmer.
 		vec2 cover_step = fwidth(cover_coord);
@@ -527,10 +682,26 @@ void fragment() {
 		ground_dx.x -= 6.2831853 * round(ground_dx.x / 6.2831853);
 		ground_dy.x -= 6.2831853 * round(ground_dy.x / 6.2831853);
 		vec2 style = vec2(0.8, 0.3);
+		float bare = 0.0;
+		float permanent_snow = 0.0;
 		if (show_cover && cover_window.w >= 0.0 && sharp > 0.0) {
 			float dominant;
-			vec4 kinds = cover_land(lon, lat, dominant);
-			land = mix(land, kinds.rgb, sharp * kinds.a);
+			float natural;
+			float kind_snow;
+			float trees;
+			vec4 kinds = cover_land(lon, lat, snow_here.x, snow_here.z, dominant, bare, natural, kind_snow, trees, permanent_snow);
+			snow = mix(snow, kind_snow, sharp * kinds.a);
+			snowy_trees = trees * sharp * kinds.a;
+			permanent_snow *= sharp * kinds.a;
+			if (use_season_adjust) kinds.rgb *= season_adjust(lon, lat);
+			// Use baked RGB where its colour was measured: on natural ground (bare, shrub and grass
+			// together) when the map says how sure each place is, on bare ground otherwise. Use the
+			// cover palette through mixed pixels so the colour tiles cannot blur field and wetland
+			// boundaries.
+			float measured_ground = authored_has_confidence ? natural : bare;
+			float preserve_colour = show_distant_colour
+				? smoothstep(0.02, 0.40, colour_confidence) * smoothstep(0.72, 0.98, measured_ground) : 0.0;
+			land = mix(land, kinds.rgb, (1.0 - preserve_colour) * sharp * kinds.a);
 			if (dominant >= 0.0) style = mix(style, kind_style(dominant), sharp * kinds.a);
 			// Up close, the fine texture of real ground of this kind (fades in as the view nears).
 			if (use_ground_textures && dominant >= 0.0 && km_per_pixel < ground_texture_far_km) {
@@ -542,13 +713,28 @@ void fragment() {
 				}
 			}
 		}
+		if (season_far_everywhere) land *= far_season;
+		if (use_authored_materials && km_per_pixel < 5.0 && wet < 1.0) {
+			vec3 position_km = vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat)) * radius_km;
+			land *= authored_variation(position_km, km_per_pixel, style.x * (1.0 - 0.8 * authored.b));
+			if (show_authored_grain && bare > 0.0 && km_per_pixel < 0.55) {
+				land *= mix(1.0, desert_grain(position_km, authored.rg, km_per_pixel),
+					bare * sharp * (1.0 - 0.7 * authored.b));
+			}
+		}
 		if (procedural_strength > 0.0) {
 			land *= procedural_detail(lat, lon, km_per_pixel, style, terrain_hollow());
 		}
-		vec3 detail = show_detail
+		vec3 detail = show_detail && use_satellite_detail
 			? texture(detail_tiles, vec3(texel_uv(detail_coord), detail_window.w)).rgb * (255.0 / 128.0)
 			: vec3(1.0);
-		color = mix(land * detail * shade, water_colour(surface.a), wet);
+		if (pattern_contrast != 1.0) detail = pow(max(detail, vec3(1e-3)), vec3(pattern_contrast));
+		// Permanent snow keeps the detail's light and dark while taking its colour from the cover palette.
+		// Snow among trees also uses brightness only: denser stands hide more of it.
+		float detail_brightness = dot(detail, vec3(0.2126, 0.7152, 0.0722));
+		detail = mix(detail, vec3(detail_brightness), permanent_snow);
+		vec3 snow_seen = snow_colour * clamp(mix(1.0, detail_brightness, snow_forest_texture * snowy_trees), 0.5, 1.5);
+		color = mix(mix(land * detail, snow_seen, snow) * shade, water_colour(surface.a, height_at(height_coord)), wet);
 	} else {
 		// No colour or water packs: the game shows an error; the ground is left plain grey.
 		color = vec3(0.3) * shade;

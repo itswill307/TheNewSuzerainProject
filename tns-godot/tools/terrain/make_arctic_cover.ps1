@@ -17,7 +17,7 @@
 #   powershell -ExecutionPolicy Bypass -File make_arctic_cover.ps1
 param(
     [string]$Glaciers = (Join-Path $PSScriptRoot "..\..\..\terrain-sources\natural_earth\ne_10m_glaciated_areas.shp"),
-    [string]$Destination = (Join-Path $PSScriptRoot "..\..\..\terrain-sources\worldcover_arctic"),
+    [string]$Destination = (Join-Path $PSScriptRoot "..\..\..\terrain-derived\worldcover_arctic"),
     # Pixels along each side of a 3-degree file: 2250 for the 160 m WorldCover download.
     [int]$Size = 2250,
     # Squares to make, by the longitude of their west edge, on the row from 81 N to 84 N.

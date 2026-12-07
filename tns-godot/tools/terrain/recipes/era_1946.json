@@ -1,0 +1,307 @@
+{
+  // The ground in 1946, where it differed from WorldCover's 2021.
+  //   terrain era recipes/era_1946.json
+  // writes edited copies of the WorldCover files it changes, which base_surface.json then reads
+  // in place of the originals ("landCoverEdits"), and the water level of each refilled lake
+  // ("elevationEdits").
+  "name": "1946",
+  "year": 1946,
+  "landCover": "../../../../terrain-sources/worldcover_160m",
+  "elevation": "../../../../terrain-sources/etopo2022_15s",
+  "coverOutput": "../../../../terrain-derived/worldcover_1946",
+  "heightsOutput": "../../../../terrain-derived/lake_levels_1946",
+  // The ground heights of 1946 for the height pack: drained valleys carved down to their old
+  // rivers (refilled lakes are left to the water pack). base_earth.json lays them on top.
+  "valleysOutput": "../../../../terrain-derived/valley_heights_1946",
+
+  // Lakes that were bigger in 1946. Everything inside the bounds that is no higher than the level
+  // (in ETOPO) and joined to the seed becomes water. Seeds are [longitude, latitude]; bounds are
+  // [west, south, east, north]. The area is what the lake covered at the time, to check against.
+  "lakes": [
+    // Steady at about 53 m from 1911 until irrigation took its rivers in the 1960s.
+    { "name": "Aral Sea", "level": 53, "seed": [60.0, 45.0], "bounds": [58.0, 43.8, 62.0, 47.0], "areaKm2": 68000, "taperMPerKm": 0.2 },
+    // About 393 m below sea level, with the shallow southern basin still full (it dried in 1976).
+    { "name": "Dead Sea", "level": -393, "seed": [35.5, 31.5], "bounds": [35.3, 30.95, 35.65, 31.85], "areaKm2": 1000 },
+    // "Normal Chad" of the 1950s and 60s, before the droughts of the 1970s.
+    { "name": "Lake Chad", "level": 282, "seed": [14.4, 13.0], "bounds": [12.8, 12.2, 15.4, 14.6], "areaKm2": 22000 },
+    // Before dams and wells on its rivers shrank it from the 1990s.
+    { "name": "Lake Urmia", "level": 1276, "seed": [45.5, 37.7], "bounds": [44.9, 36.9, 46.2, 38.4], "areaKm2": 5200 },
+    // About 4,196 ft in 1946.
+    { "name": "Great Salt Lake", "level": 1279, "seed": [-112.5, 41.1], "bounds": [-113.1, 40.6, -111.9, 41.8], "areaKm2": 4000 },
+    // Lowered by about 20 m from 1949 on, to feed hydropower and irrigation.
+    { "name": "Lake Sevan", "level": 1915.5, "seed": [45.3, 40.35], "bounds": [44.85, 39.95, 45.75, 40.7], "areaKm2": 1416 }
+  ],
+
+  // Water drawn by hand: lagoons bigger in 1946 than now, whose level a flood fill can't find (at
+  // sea level it would flood the whole coast). Inside each outline, land no higher than
+  // maxHeightM in ETOPO becomes water, so the shore follows the ground, and towns stay. The
+  // outlines are rough, traced from the lagoons' known extent in the 1940s; all four lost most of
+  // their area to reclamation and fish farms from the 1950s on.
+  "waterAreas": [
+    // About 1,700 km² early in the century and still about 1,300 in the 1950s; about 700 now.
+    { "name": "Lake Manzala", "maxHeightM": 2, "areaKm2": 1300,
+      "outline": [[31.80, 31.30], [31.83, 31.42], [31.95, 31.47], [32.10, 31.40], [32.25, 31.30], [32.30, 31.22], [32.22, 31.10], [32.05, 31.04], [31.95, 31.09], [31.85, 31.18]] },
+    // About 590 km² early in the century; about 410 now.
+    { "name": "Lake Burullus", "maxHeightM": 2, "areaKm2": 550,
+      "outline": [[30.55, 31.47], [30.75, 31.55], [31.00, 31.56], [31.08, 31.55], [31.05, 31.48], [30.95, 31.40], [30.75, 31.36], [30.60, 31.40]] },
+    // About 130 km² in the 1950s; about 60 now.
+    { "name": "Lake Idku", "maxHeightM": 2, "areaKm2": 130,
+      "outline": [[30.10, 31.26], [30.17, 31.30], [30.30, 31.29], [30.33, 31.25], [30.25, 31.21], [30.13, 31.22]] },
+    // About 200 km² in the 1940s, south of Alexandria; about 60 now.
+    { "name": "Lake Maryut", "maxHeightM": 1, "areaKm2": 200,
+      "outline": [[29.80, 31.12], [29.90, 31.17], [30.02, 31.18], [30.05, 31.12], [29.95, 31.05], [29.82, 31.06]] }
+  ],
+
+  // Reservoirs and other lakes people made. Those finished after "year" are drained: the water
+  // joined to the dam inside the bounds becomes the kind of ground along its shore again, with a
+  // river along the middle of the old valley from wherever water leaves the bounds to the dam,
+  // as wide as it is there, up to riverWidthM. "allWater" drains every bit of water in the bounds
+  // with no river, for lakes that filled dry hollows. The dam is [longitude, latitude]; the
+  // reservoir is the water nearest to it, within 5 km. The area is the reservoir's when full.
+  "reservoirs": [
+    // Africa
+    { "name": "Lake Nasser", "year": 1970, "dam": [32.88, 23.97], "bounds": [30.3, 20.4, 33.5, 23.985], "riverWidthM": 500, "areaKm2": 5250 },
+    { "name": "Toshka Lakes", "year": 1998, "allWater": true, "bounds": [29.9, 22.4, 31.5, 23.6], "areaKm2": 1500 },
+    { "name": "Lake Volta", "year": 1965, "dam": [0.06, 6.30], "bounds": [-2.0, 6.25, 0.75, 9.3], "riverWidthM": 400, "areaKm2": 8500 },
+    { "name": "Lake Kariba", "year": 1959, "dam": [28.76, -16.52], "bounds": [26.6, -18.1, 29.1, -16.25], "riverWidthM": 400, "areaKm2": 5580 },
+    { "name": "Cahora Bassa", "year": 1974, "dam": [32.70, -15.59], "bounds": [30.3, -16.3, 32.78, -15.3], "riverWidthM": 500, "areaKm2": 2700 },
+    { "name": "Lake Kainji", "year": 1968, "dam": [4.62, 9.86], "bounds": [4.1, 9.84, 4.9, 11.0], "riverWidthM": 500, "areaKm2": 1270 },
+    { "name": "Lake Kossou", "year": 1972, "dam": [-5.47, 7.03], "bounds": [-6.3, 7.0, -5.0, 8.3], "riverWidthM": 150, "areaKm2": 1700 },
+    { "name": "Lake Manantali", "year": 1987, "dam": [-10.43, 13.20], "bounds": [-10.8, 12.4, -10.05, 13.47], "riverWidthM": 150, "areaKm2": 477 },
+    { "name": "Merowe Reservoir", "year": 2009, "dam": [32.05, 18.68], "bounds": [31.75, 18.6, 33.4, 19.6], "riverWidthM": 400, "areaKm2": 476 },
+
+    // Russia, Ukraine and Kazakhstan
+    { "name": "Gorky Reservoir", "year": 1957, "dam": [43.40, 56.65], "bounds": [40.5, 56.6, 43.7, 58.2], "riverWidthM": 600, "areaKm2": 1590 },
+    { "name": "Cheboksary Reservoir", "year": 1981, "dam": [47.48, 56.15], "bounds": [44.1, 55.9, 47.52, 56.5], "riverWidthM": 800, "areaKm2": 2190 },
+    { "name": "Nizhnekamsk Reservoir", "year": 1979, "dam": [52.33, 55.72], "bounds": [52.2, 55.4, 54.5, 56.3], "riverWidthM": 500, "areaKm2": 1084 },
+    { "name": "Kuybyshev Reservoir", "year": 1957, "dam": [49.62, 53.45], "bounds": [47.8, 52.43, 51.6, 56.1], "riverWidthM": 900, "areaKm2": 6450 },
+    { "name": "Saratov Reservoir", "year": 1968, "dam": [47.80, 52.06], "bounds": [46.6, 51.5, 50.2, 53.67], "riverWidthM": 900, "areaKm2": 1830 },
+    { "name": "Volgograd Reservoir", "year": 1961, "dam": [44.67, 48.82], "bounds": [44.3, 48.78, 47.9, 52.24], "riverWidthM": 1000, "areaKm2": 3117 },
+    { "name": "Tsimlyansk Reservoir", "year": 1952, "dam": [42.12, 47.63], "bounds": [41.9, 47.3, 44.2, 49], "riverWidthM": 300, "areaKm2": 2700 },
+    { "name": "Kama Reservoir", "year": 1956, "dam": [56.33, 58.02], "bounds": [55.5, 57.75, 57.4, 60], "riverWidthM": 600, "areaKm2": 1915 },
+    { "name": "Votkinsk Reservoir", "year": 1964, "dam": [54.10, 56.80], "bounds": [53.65, 56.5, 56.3, 58], "riverWidthM": 600, "areaKm2": 1120 },
+    { "name": "Kyiv Reservoir", "year": 1966, "dam": [30.49, 50.59], "bounds": [30.1, 49.82, 31.15, 51.4], "riverWidthM": 400, "areaKm2": 922 },
+    { "name": "Kaniv Reservoir", "year": 1972, "dam": [31.47, 49.77], "bounds": [30.4, 49.49, 31.6, 50.45], "riverWidthM": 500, "areaKm2": 675 },
+    { "name": "Kremenchuk Reservoir", "year": 1961, "dam": [33.30, 49.07], "bounds": [31.5, 48.78, 33.45, 49.78], "riverWidthM": 500, "areaKm2": 2250 },
+    { "name": "Kamianske Reservoir", "year": 1964, "dam": [34.60, 48.52], "bounds": [33.45, 48.45, 34.65, 49.06], "riverWidthM": 500, "areaKm2": 567 },
+    // Built in 1932, but the dam was blown up in 1941 and again in 1943 and only refilled about 1947.
+    { "name": "Dnieper Reservoir", "year": 1947, "dam": [35.08, 47.87], "bounds": [34.9, 47.85, 35.3, 48.75], "riverWidthM": 500, "areaKm2": 410 },
+    // Drained in 2023 when its dam was destroyed, but WorldCover shows it full.
+    { "name": "Kakhovka Reservoir", "year": 1956, "dam": [33.37, 46.78], "bounds": [33.36, 46.72, 35.45, 47.84], "riverWidthM": 500, "areaKm2": 2155 },
+    { "name": "Novosibirsk Reservoir", "year": 1959, "dam": [82.98, 54.85], "bounds": [81, 53.6, 83.45, 54.88], "riverWidthM": 600, "areaKm2": 1070 },
+    { "name": "Krasnoyarsk Reservoir", "year": 1972, "dam": [92.31, 55.94], "bounds": [90.5, 53.75, 92.75, 55.96], "riverWidthM": 700, "areaKm2": 2000 },
+    { "name": "Bratsk Reservoir", "year": 1967, "dam": [101.78, 56.28], "bounds": [100.3, 53.15, 104.3, 57.07], "riverWidthM": 800, "areaKm2": 5470 },
+    { "name": "Ust-Ilimsk Reservoir", "year": 1977, "dam": [102.66, 57.95], "bounds": [101.6, 56.35, 104.0, 57.98], "riverWidthM": 800, "areaKm2": 1873 },
+    { "name": "Boguchany Reservoir", "year": 2015, "dam": [99.17, 58.69], "bounds": [99.1, 57.9, 103.1, 59.15], "riverWidthM": 800, "areaKm2": 2326 },
+    { "name": "Zeya Reservoir", "year": 1980, "dam": [127.31, 53.77], "bounds": [126, 53.74, 129.1, 55.4], "riverWidthM": 300, "areaKm2": 2420 },
+    { "name": "Kapchagay Reservoir", "year": 1970, "dam": [77.07, 43.88], "bounds": [77.0, 43.6, 78.6, 44.15], "riverWidthM": 300, "inflows": [[78.22, 43.86]], "areaKm2": 1850 },
+
+    // Central Asia and the Middle East: lakes that filled dry hollows
+    { "name": "Sarygamysh Lake", "year": 1962, "allWater": true, "bounds": [56.8, 41.1, 57.9, 42.6], "areaKm2": 3955 },
+    { "name": "Aydar and Arnasay Lakes", "year": 1969, "allWater": true, "bounds": [65.6, 40.3, 67.85, 41.15], "areaKm2": 3000 },
+    { "name": "Arnasay Lakes south of Chardara", "year": 1969, "allWater": true, "bounds": [67.75, 40.55, 68.1, 40.9], "areaKm2": 100 },
+    { "name": "Chardara Reservoir", "year": 1965, "dam": [67.96, 41.25], "bounds": [67.6, 40.7, 68.65, 41.6], "riverWidthM": 400, "areaKm2": 900 },
+    { "name": "Lake Tharthar", "year": 1956, "allWater": true, "bounds": [43.0, 33.55, 43.85, 34.45], "areaKm2": 2000 },
+    { "name": "Lake Assad", "year": 1974, "dam": [38.56, 35.87], "bounds": [37.95, 35.6, 38.6, 36.45], "riverWidthM": 300, "areaKm2": 610 },
+    { "name": "Tishrin Reservoir", "year": 1999, "dam": [38.18, 36.38], "bounds": [37.9, 36.35, 38.4, 36.82], "riverWidthM": 300, "areaKm2": 166 },
+    { "name": "Karakaya Reservoir", "year": 1987, "dam": [38.77, 38.42], "bounds": [38.1, 38.3, 38.85, 38.8], "riverWidthM": 250, "areaKm2": 298 },
+    { "name": "Ataturk Reservoir", "year": 1992, "dam": [38.32, 37.48], "bounds": [37.95, 37.3, 39.3, 38.25], "riverWidthM": 250, "areaKm2": 817 },
+    { "name": "Keban Reservoir", "year": 1974, "dam": [38.75, 38.80], "bounds": [38.4, 38.35, 40.1, 39.15], "riverWidthM": 250, "areaKm2": 675 },
+
+    // South and East Asia
+    { "name": "Indira Sagar", "year": 2005, "dam": [76.47, 22.28], "bounds": [76.45, 21.75, 77.4, 22.8], "riverWidthM": 300, "areaKm2": 913 },
+    { "name": "Hirakud Reservoir", "year": 1957, "dam": [83.87, 21.53], "bounds": [83, 21.45, 84.17, 22.05], "riverWidthM": 700, "areaKm2": 743 },
+    { "name": "Three Gorges Reservoir", "year": 2003, "dam": [111.00, 30.82], "bounds": [106.4, 29.4, 111.03, 31.3], "riverWidthM": 500, "areaKm2": 1084 },
+    { "name": "Danjiangkou Reservoir", "year": 1967, "dam": [111.51, 32.55], "bounds": [110.55, 32.15, 111.95, 33.15], "riverWidthM": 300, "areaKm2": 1000 },
+    { "name": "Qiandao Lake", "year": 1960, "dam": [119.22, 29.48], "bounds": [118.4, 29.38, 119.25, 30.0], "riverWidthM": 150, "areaKm2": 580 },
+
+    // The Americas
+    { "name": "Lake Sakakawea", "year": 1953, "dam": [-101.43, 47.50], "bounds": [-103.9, 47.3, -100.9, 48.2], "riverWidthM": 250, "areaKm2": 1550 },
+    { "name": "Lake Oahe", "year": 1962, "dam": [-100.40, 44.45], "bounds": [-101.4, 44.42, -100, 46.85], "riverWidthM": 300, "areaKm2": 1500 },
+    { "name": "Lake Francis Case", "year": 1952, "dam": [-98.55, 43.06], "bounds": [-99.5, 43.0, -98.5, 44.05], "riverWidthM": 300, "areaKm2": 400 },
+    { "name": "Lake Powell", "year": 1963, "dam": [-111.48, 36.94], "bounds": [-111.6, 36.65, -110, 38.2], "riverWidthM": 120, "bridgePixels": 3, "areaKm2": 650 },
+    { "name": "Toledo Bend Reservoir", "year": 1969, "dam": [-93.57, 31.17], "bounds": [-94.2, 31.1, -93.5, 32.05], "riverWidthM": 100, "areaKm2": 750 },
+    { "name": "Williston Lake", "year": 1968, "dam": [-122.20, 56.02], "bounds": [-125.2, 54.95, -122.15, 57.6], "riverWidthM": 300, "areaKm2": 1770 },
+    { "name": "Guri Reservoir", "year": 1986, "dam": [-62.99, 7.77], "bounds": [-63.7, 6.2, -62.4, 8.3], "riverWidthM": 600, "areaKm2": 4250 },
+    { "name": "Brokopondo Reservoir", "year": 1964, "dam": [-54.98, 5.00], "bounds": [-55.6, 3.9, -54.6, 5.03], "riverWidthM": 300, "areaKm2": 1560 },
+    { "name": "Tucurui Reservoir", "year": 1984, "dam": [-49.65, -3.83], "bounds": [-50.3, -5.3, -48.9, -3.8], "riverWidthM": 1500, "areaKm2": 2850 },
+    { "name": "Balbina Reservoir", "year": 1989, "dam": [-59.47, -1.92], "bounds": [-60.6, -2.0, -59.2, -0.8], "riverWidthM": 150, "areaKm2": 2360 },
+    { "name": "Sobradinho Reservoir", "year": 1979, "dam": [-40.83, -9.43], "bounds": [-42.9, -10.9, -40.78, -9], "riverWidthM": 700, "areaKm2": 4214 },
+    { "name": "Serra da Mesa Reservoir", "year": 1998, "dam": [-48.30, -13.83], "bounds": [-49.3, -14.7, -48.05, -13.55], "riverWidthM": 200, "areaKm2": 1784 },
+    { "name": "Cana Brava Reservoir", "year": 2002, "dam": [-48.14, -13.40], "bounds": [-48.45, -13.8, -47.9, -12.75], "riverWidthM": 200, "areaKm2": 139 },
+    { "name": "Tres Marias Reservoir", "year": 1962, "dam": [-45.27, -18.21], "bounds": [-45.7, -19.4, -44.85, -18.18], "riverWidthM": 200, "areaKm2": 1040 },
+    { "name": "Furnas Reservoir", "year": 1963, "dam": [-46.32, -20.67], "bounds": [-46.45, -21.6, -45.2, -20.4], "riverWidthM": 200, "areaKm2": 1440 },
+    { "name": "Itaipu Reservoir", "year": 1984, "dam": [-54.59, -25.41], "bounds": [-54.75, -25.43, -53.9, -23.75], "riverWidthM": 700, "areaKm2": 1350 },
+
+    // Australia
+    { "name": "Lake Argyle", "year": 1971, "dam": [128.74, -16.11], "bounds": [128.3, -16.9, 129, -15.83], "riverWidthM": 100, "areaKm2": 1000 }
+  ],
+
+  // Towns were smaller in 1946, and differently so for villages and cities. Every built-up
+  // point is a village (or small town: under 4 km² built within 5 km of it) or part of a city.
+  // Villages are ranked against their own centre, and keep their core: rural populations grew
+  // two to four times since 1950 in Asia, Africa and Latin America, and village houses of mud,
+  // thatch or earth hardly show from above, so there villages keep about a third; in Europe and
+  // North America, where villages were already of stone or brick and changed least, most of it.
+  // Cities are ranked by how near the middle they are, with ragged edges, and keep their share
+  // of today's area: urban population about 1950 against 2020 (UN World Urbanization Prospects),
+  // divided by about 1.5, since towns were built more densely then. In each region the densest
+  // points are kept until the share is reached; the rest turns back into the country round it.
+  // The first region whose box holds a 3-degree land cover square's centre counts. All the
+  // shares are rough.
+  "towns": {
+    "defaultCityShare": 0.15,
+    "defaultVillageShare": 0.45,
+    "regions": [
+      { "name": "Japan", "bounds": [129, 30, 146, 46], "cityShare": 0.25, "villageShare": 0.6 },
+      { "name": "Korea", "bounds": [124, 33, 131, 43], "cityShare": 0.07, "villageShare": 0.4 },
+      { "name": "China and Mongolia", "bounds": [73, 18, 135, 54], "cityShare": 0.05, "villageShare": 0.35 },
+      { "name": "Southeast Asia", "bounds": [92, -11, 141, 28], "cityShare": 0.08, "villageShare": 0.35 },
+      { "name": "South Asia", "bounds": [60, 5, 92, 37], "cityShare": 0.1, "villageShare": 0.35 },
+      { "name": "Turkey", "bounds": [26, 35, 45, 42.2], "cityShare": 0.07, "villageShare": 0.45 },
+      { "name": "Western and central Europe", "bounds": [-25, 35, 25, 72], "cityShare": 0.35, "villageShare": 0.7 },
+      { "name": "Eastern Europe and European Russia", "bounds": [25, 42, 60, 72], "cityShare": 0.25, "villageShare": 0.6 },
+      { "name": "Middle East and North Africa", "bounds": [-18, 12, 63, 42], "cityShare": 0.07, "villageShare": 0.4 },
+      { "name": "Central Asia", "bounds": [46, 35, 87, 50], "cityShare": 0.15, "villageShare": 0.45 },
+      { "name": "Siberia and the Russian Far East", "bounds": [60, 50, 180, 78], "cityShare": 0.25, "villageShare": 0.5 },
+      { "name": "United States and Canada", "bounds": [-170, 24, -50, 75], "cityShare": 0.22, "villageShare": 0.65 },
+      { "name": "Mexico, Central America and the Caribbean", "bounds": [-118, 7, -59, 24], "cityShare": 0.08, "villageShare": 0.4 },
+      { "name": "South America", "bounds": [-82, -56, -34, 13], "cityShare": 0.1, "villageShare": 0.4 },
+      { "name": "South Africa", "bounds": [16, -35, 33, -22], "cityShare": 0.15, "villageShare": 0.45 },
+      { "name": "Sub-Saharan Africa", "bounds": [-18, -35, 52, 12], "cityShare": 0.04, "villageShare": 0.3 },
+      { "name": "Australia and New Zealand", "bounds": [110, -48, 180, -10], "cityShare": 0.25, "villageShare": 0.6 }
+    ]
+  },
+
+  // Farmland of 1946, from HYDE 3.3 (History Database of the Global Environment, Klein Goldewijk
+  // and others, Utrecht University, CC BY 4.0; 5 arc-minute grids of cropland and grazing land,
+  // unzipped into a folder per year). 1946 is taken 60% of the way from 1940 to 1950, and 2020
+  // stands for WorldCover's 2021. In each HYDE cell, WorldCover's fields are kept in the share HYDE
+  // had then against now, and the grazing land HYDE has gained since comes off WorldCover's
+  // grassland. The newest are taken to be those farthest from water, then from a town of 1946
+  // and with the most wild land round them, swayed by noise for ragged edges; where HYDE says most
+  // fields were already there, only fields on a real frontier can go. They turn back into patches
+  // copied from nearby wild land, and the farm towns in the middle of land turned back go too.
+  "farmland": {
+    "hyde": "../../../../terrain-sources/hyde_3_3",
+    "hydeCache": "../../../../terrain-derived/hyde_3_3",
+    "before": 1940,
+    "after": 1950,
+    "now": 2020,
+
+    // Where HYDE is known to be wrong, the share of today's fields (or pasture) farmed in 1946,
+    // set by hand from history. HYDE spreads national totals over a coarse grid, so a country's
+    // old farmland gets smeared over land only ploughed later, and the other way round. The
+    // shares are rough. Later boxes win where they overlap.
+    "corrections": [
+      // The Virgin Lands campaign ploughed about 25 million hectares of steppe from 1954 to 1960,
+      // most of it here (Kostanay, Akmola, North Kazakhstan, Kokshetau, Pavlodar); HYDE keeps
+      // three quarters of today's fields. The outline follows the border with Russia roughly in the
+      // north (the Russian side, round Kurgan and Omsk, was farmed long before) and a ragged line
+      // round 49.5 to 50° N in the south, where the fields give out into dry steppe.
+      { "name": "Virgin Lands, northern Kazakhstan", "bounds": [60.5, 49.3, 80.0, 55.4], "keepFields": 0.25,
+        "outline": [[60.5, 49.8], [61.3, 50.9], [61.4, 52.4], [61.1, 53.6], [61.6, 54.0], [63.0, 54.3], [65.0, 54.6], [67.0, 54.8], [68.5, 55.2], [70.0, 55.4], [71.3, 54.6], [72.8, 54.2], [74.5, 53.6], [76.2, 54.2], [77.2, 53.6], [78.5, 53.0], [80.0, 52.2], [80.0, 50.8], [78.0, 50.0], [75.0, 49.8], [72.0, 49.3], [69.0, 49.6], [66.0, 49.9], [63.0, 50.0]] },
+      // The Russian side of the campaign: the Kulunda steppe and the Altai plains, settled and
+      // partly farmed from the 1890s, so more was already ploughed.
+      { "name": "Virgin Lands, Kulunda and Altai steppe", "bounds": [77, 51, 84, 54], "keepFields": 0.45 },
+      // The Great Northern Wilderness (Beidahuang): the Sanjiang plain's wetlands were drained
+      // and ploughed by state farms from the 1950s to the 1970s.
+      { "name": "Sanjiang plain, Heilongjiang", "bounds": [130, 45.5, 135, 48.5], "keepFields": 0.15 },
+      // The Hungry Steppe (Mirzachul), irrigated for cotton from 1956.
+      { "name": "Hungry Steppe, Uzbekistan", "bounds": [67.5, 40.0, 69.2, 40.9], "keepFields": 0.2 },
+      // The Karshi Steppe, irrigated from the 1970s.
+      { "name": "Karshi Steppe, Uzbekistan", "bounds": [65.0, 38.3, 66.4, 39.2], "keepFields": 0.2 },
+      // The Indira Gandhi Canal brought water into the Thar from the 1960s; the Gang Canal round
+      // Sri Ganganagar (to the north-east, 1927) is left to HYDE.
+      { "name": "Indira Gandhi Canal, Thar Desert", "bounds": [70.5, 26.8, 73.5, 29.0], "keepFields": 0.15 },
+      // Kufra's centre-pivot fields, from the 1970s.
+      { "name": "Kufra, Libya", "bounds": [22.5, 23.5, 24.5, 25.0], "keepFields": 0.0, "toDesert": true },
+      // East Owainat's centre-pivot fields in Egypt's Western Desert, from the 1990s.
+      { "name": "East Owainat, Egypt", "bounds": [27.5, 22.0, 29.0, 23.5], "keepFields": 0.0, "toDesert": true },
+      // The desert west of the Nile delta (Tahrir, Nubariya, Sadat), reclaimed from 1953, mostly
+      // as orchards. The outline follows the edge of the old fields of Beheira (dense villages,
+      // farmed for thousands of years) from Amreya past Abu el-Matamir to Kom Hamada, then a narrow
+      // strip along the Rosetta branch to Giza; the land south-west of it (Tahrir, Nubaria, Sadat
+      // City) was reclaimed after 1952.
+      // "toDesert" turns everything planted in a box, orchards and fallow pivots too, back to desert.
+      // The northern Nile delta between the lagoons: salt marsh (the barari) until it was drained and
+      // ploughed from the 1950s. HYDE's share stands; what it takes away becomes marsh with salt
+      // flats and pools, not copies of the desert and beach sand that are the nearest land without fields.
+      { "name": "Northern Nile delta marshes", "bounds": [30.3, 30.95, 32.35, 31.62], "fillKind": "wetland",
+        "outline": [[30.30, 31.45], [30.45, 31.30], [30.70, 31.25], [31.00, 31.20], [31.30, 31.18], [31.60, 31.12], [31.85, 31.02], [32.10, 30.95], [32.35, 31.00], [32.35, 31.32], [31.90, 31.52], [31.30, 31.58], [30.80, 31.62], [30.40, 31.55]] },
+      // The arc of deforestation in the southern Amazon (Acre, Rondônia, northern Mato Grosso,
+      // southern Pará, western Maranhão): unbroken forest in 1946, cleared from the 1960s along the
+      // new roads. HYDE counts less pasture there than WorldCover sees cleared grass, so clearings
+      // were left; here none of today's fields or grassland are kept. The outline keeps clear of
+      // Belém's old farm zone, the towns along the Amazon, and the natural savannas of the Guaporé
+      // and round Humaitá, which would otherwise be taken too. In the south and east it runs a
+      // little outside the edge of the forest, into the cerrado: down to about 13.3° S in Mato
+      // Grosso (Sinop and Sorriso were founded in the 1970s), up the west bank of the Araguaia
+      // (Bananal Island's natural grassland stays), across to the Tocantins along about 8° S, north
+      // of Araguaína, and on to western Maranhão. Between the two rivers north of there, forest and
+      // babaçu palms were cleared after the Belém-Brasília highway of 1960; south of it, and east
+      // of the Tocantins, the cerrado is natural and stays. The fade of 50 km, wandering over a few hundred km, keeps the edge of the
+      // restored forest from following the outline: a 25 km fade along straight sides showed as
+      // ruler-straight forest edges across Mato Grosso and Tocantins.
+      { "name": "Amazon arc of deforestation", "bounds": [-74.0, -13.7, -45.9, -2.9], "keepFields": 0.0, "keepPasture": 0.0, "fadeKm": 50,
+        "outline": [[-74.0, -9.0], [-72.0, -7.2], [-68.0, -8.0], [-61.0, -8.0], [-58.0, -6.0], [-55.0, -3.8], [-50.5, -3.2], [-48.5, -3.4], [-47.4, -3.0], [-46.3, -3.4], [-46.0, -4.2], [-46.3, -5.1], [-47.2, -5.9], [-47.5, -6.6], [-47.6, -7.1], [-47.8, -7.5], [-48.2, -7.8], [-48.7, -8.0], [-49.2, -8.3], [-49.7, -8.8], [-50.2, -9.1], [-50.5, -9.4], [-50.8, -10.2], [-50.9, -10.9], [-51.3, -11.5], [-51.9, -12.2], [-52.5, -12.8], [-53.3, -13.1], [-54.2, -13.3], [-55.0, -13.3], [-55.7, -13.2], [-56.3, -13.4], [-57.0, -13.6], [-58.0, -13.4], [-58.9, -13.2], [-59.6, -13.0], [-60.2, -12.6], [-61.5, -12.6], [-64.0, -11.8], [-67.0, -11.0], [-70.0, -11.0], [-73.5, -10.5]] },
+      // The road settlements of southern Roraima (Rorainópolis, Caroebe, São João da Baliza), laid
+      // out in fishbone strips from the 1970s along the BR-174 and BR-210. The savanna round Boa
+      // Vista to the north and the campinarana along the Rio Branco to the west are natural and
+      // stay outside.
+      { "name": "Southern Roraima settlements", "bounds": [-60.75, 0.3, -59.1, 1.5], "keepFields": 0.0, "keepPasture": 0.0, "fadeKm": 12 },
+      { "name": "Western delta desert, Egypt", "bounds": [29.4, 29.8, 31.1, 30.87], "keepFields": 0.0, "toDesert": true,
+        "outline": [[29.4, 29.8], [31.08, 29.8], [31.09, 30.04], [31.0, 30.16], [30.86, 30.31], [30.72, 30.51], [30.6, 30.67], [30.4, 30.78], [30.13, 30.84], [29.89, 30.84], [29.75, 30.86], [29.4, 30.8]] },
+      // Saudi Arabia's centre-pivot wheat, from the 1980s; the old oases (Qassim, Al-Kharj, Al-Ahsa)
+      // were small.
+      { "name": "Saudi Arabian plateau", "bounds": [38, 22, 50, 31], "keepFields": 0.1 },
+      // The Western Australian wheatbelt was mostly cleared by the 1930s, but HYDE takes back
+      // almost all of it.
+      { "name": "Western Australian wheatbelt", "bounds": [114.5, -35, 120.5, -28], "keepFields": 0.8 },
+      // Shihezi and the Manas plain, Xinjiang: farmed by the army's state farms (Bingtuan) from
+      // 1950; the old oasis towns (Manas, Wusu) were small. HYDE has the plain 47% farmed in 1946.
+      { "name": "Shihezi and the Manas plain, Xinjiang", "bounds": [84.6, 44.1, 86.6, 45.1], "keepFields": 0.3 },
+      // The Thal desert, Pakistan, between the Indus and the Jhelum: watered by the Thal canals
+      // from 1949. The outline keeps off the old farmland along the rivers.
+      { "name": "Thal desert, Pakistan", "bounds": [70.95, 30.4, 72.1, 32.3], "keepFields": 0.25,
+        "outline": [[71.5, 32.3], [71.9, 32.2], [72.1, 31.6], [72.1, 31.0], [71.6, 30.4], [71.1, 30.4], [70.95, 31.0], [71.1, 31.6], [71.4, 32.0]] },
+      // The old rice and farm lands of China and Vietnam, almost all farmed long before 1946, where
+      // HYDE has only 30 to 40% then: round patches of forest grew on Chongming Island and round
+      // Shanghai, copied from tree plantations, where there had been fields for centuries.
+      { "name": "Yangtze delta and Jiangnan", "bounds": [118.5, 29.8, 122.3, 32.6], "keepFields": 1.0 },
+      // The North China Plain, from Beijing to the Huai: farmed for thousands of years, but HYDE
+      // keeps a little under all of it, and those fields came back as forest copied from the hills.
+      { "name": "North China Plain", "bounds": [113.5, 32.5, 120.5, 40.3], "keepFields": 1.0 },
+      { "name": "Red River delta, Vietnam", "bounds": [105.3, 19.8, 107.0, 21.4], "keepFields": 1.0 },
+      { "name": "Sichuan basin", "bounds": [103.4, 28.8, 107.0, 31.6], "keepFields": 1.0 },
+      // The Chao Phraya plain, Thailand: rice from end to end by the 1900s, after the canals of the
+      // 1890s; HYDE has 30% then against 70% now, and round forests grew over the paddies.
+      { "name": "Chao Phraya plain, Thailand", "bounds": [99.6, 13.4, 101.0, 15.9], "keepFields": 1.0 },
+      // Java: about two thirds farmed by 1940 (sawah and dry fields, from colonial surveys), and
+      // its farmland has hardly grown since, but HYDE has only 40% then against over 90% now.
+      // The north edge stops short of southern Sumatra, settled by transmigrants after 1946.
+      { "name": "Java", "bounds": [105.1, -8.9, 114.65, -6.0], "keepFields": 1.0 },
+      // Esperance, cleared in the 1950s and 1960s.
+      { "name": "Esperance, Western Australia", "bounds": [120.5, -34.5, 124.5, -32.5], "keepFields": 0.1 },
+      // The Columbia Basin Project, irrigated from 1952 (dryland wheat round it was older). The
+      // outline follows the project: the Columbia in the west, Ephrata and Soap Lake in the north,
+      // Warden and Connell in the east, Pasco in the south.
+      { "name": "Columbia Basin, Washington", "bounds": [-120.0, 46.3, -118.8, 47.5], "keepFields": 0.5,
+        "outline": [[-119.95, 47.40], [-119.55, 47.50], [-119.25, 47.35], [-118.90, 47.15], [-118.80, 46.85], [-118.85, 46.55], [-119.05, 46.30], [-119.35, 46.35], [-119.60, 46.55], [-119.85, 46.85], [-120.00, 47.15]] }
+    ]
+  },
+
+  // Water that was there in 1946 near the reservoirs above. A reservoir whose water joins one of
+  // these, across a dam say, is left alone with a warning, and an "allWater" one leaves it out.
+  "keep": [
+    { "name": "Rybinsk Reservoir (1941, mostly full by 1946)", "point": [38.6, 58.5] },
+    { "name": "Uglich Reservoir (1940)", "point": [38.3, 57.5] },
+    { "name": "Ivankovo Reservoir (1937)", "point": [36.5, 56.8] },
+    { "name": "the old Aswan Reservoir (1902)", "point": [32.89, 24.01] },
+    { "name": "Lake Elton", "point": [46.65, 49.13] },
+    { "name": "Lake Hazar", "point": [39.38, 38.48] },
+    { "name": "Fort Peck Lake (1940)", "point": [-106.4, 47.65] },
+    { "name": "Lake Mead (1936)", "point": [-114.4, 36.1] },
+    { "name": "the Tigris at Samarra", "point": [43.88, 34.2] }
+  ]
+}

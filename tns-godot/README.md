@@ -12,7 +12,7 @@ Windows only.
 | | Windows | Mac |
 | --- | --- | --- |
 | Godot | The Godot 4.7 .NET build for Windows | The Godot 4.7 .NET build for macOS |
-| .NET | The .NET 8 SDK | The .NET 8 SDK |
+| .NET | The .NET 8 SDK or later for the game, and the .NET 10 SDK for the terrain tool | The .NET 8 SDK or later |
 | Running the game from the editor | F5 | Cmd+B |
 | Running Godot from a terminal | `godot` (or the full path to the `.exe`) | `/Applications/Godot_mono.app/Contents/MacOS/Godot` (or wherever you put the app) |
 | Graphics | Direct3D 12 | Metal, chosen automatically |
@@ -43,6 +43,11 @@ dotnet build
 godot --path .
 ```
 
+The main scene starts with Selective Sentinel-2 when its pack is installed in
+`data/sentinel2_selective_level8`. An installation with only `data/base` starts on Satellite.
+See [Making the selective Sentinel-2 level 8 map](docs/selective_sentinel2_level8.md) for the
+source data, bake steps, and standalone installation.
+
 ## Controls
 
 | Input | What it does |
@@ -56,6 +61,8 @@ godot --path .
 | L | Outline the terrain tiles and tint them by level |
 | P | Turn the ground textures on or off, to compare the close-up ground with and without them (the debug readout shows which) |
 | O | Switch between full detail and fast loading (the debug readout shows which) |
+| M, Shift+M | Move forward or backward through the comparison maps (test only) |
+| B | Switch the map on screen to its earlier copy, such as the map before a new bake, and back (test only) |
 | 1 to 5 | Jump to a test place |
 | F3 | Show or hide the debug readout in the top left. To start with it hidden, run the game with `-- --no-hud`, or untick **Show At Start** on the `Dev/Hud` node in `scenes/main.tscn` |
 
@@ -76,6 +83,7 @@ src/         C# code, with namespaces Tns.<Folder>
   Dev/       Debug overlays and test tools, which aren't part of the game
 tools/       Scripts and programs you run by hand to prepare assets
   terrain/          The terrain tool, its recipes and the download scripts (see its README)
+  terrain/picture_patches/  Hand-made fixes to the satellite colour picture
 data/        Game data read while the game runs; Godot doesn't import this folder
   base/             The baked terrain packs and ground textures (not committed; rebuilt from recipes)
 docs/        Explanations and reference pictures; Godot doesn't import this folder
@@ -236,6 +244,126 @@ cover), `--no-detail` (the detail), `--no-distant-colour` (replaces the land's d
 grey) or `--no-relief` (the slope shading). Combine it with `--views=Name:lat:lon:km` to pick the
 places. And `--data-base=<folder>` reads the base packs from another folder, so you can try out a
 new bake without replacing the real one.
+
+### Trying the authored 1946 terrain
+
+For regional source review, palette authoring, and comparison bakes, follow the
+[1946 terrain generation workflow](docs/terrain_generation_workflow.md).
+
+Press **M** in the main scene to go forward from Selective Sentinel-2 to Satellite and then to
+Global Sentinel-2. **Shift+M** goes back. `data/sentinel2_selective_level8` holds its own packs
+and seasonal overlays. `data/sentinel2_global_level8` links to packs in `../terrain-bakes/`.
+Older comparisons also live under `../terrain-bakes/`. Installations without Selective Sentinel-2
+can use the Modern Timeless archive for comparison. Start the game with `-- --other-map=<folder>`
+for a two-map comparison. The switch loads the next map's colour, land cover and water at the
+current camera position and keeps the height data from the map used at startup.
+The **F3** readout shows the active map. This control is for testing.
+
+Press **B** to switch the map on screen to its earlier copy and back, to see what a new bake changed.
+The earlier copy is the folder beside the map with `_before` added to its name: `terrain-bakes/modern_timeless_before`
+holds the modern timeless map as it was before the Sentinel-2 detail. Only its colour pack needs to
+be a real copy; its other folders can be links to the map's own. The F3 readout names the map on
+screen. Comparison bakes are left out of git. For captures, `--before` switches before the
+views are taken.
+
+Press **[** and **]** to step back and forward through the months on a map that has them (the
+timeless map, after `terrain seasons` and `terrain snow`; see Seasons.cs and Snow.cs in the terrain
+tool). The ground's colour and the snow change with the month; the timeless map without a season
+sits between December and January. The F3 readout shows the month. Loading a month takes a moment.
+This is a test: the game will follow its own date instead.
+
+The **Authored Surface** checkbox on the Terrain node in `scenes/map/map.tscn` selects the map
+used by F5. You can also choose which version to launch from this folder.
+
+```powershell
+godot --path . -- --authored-surface
+godot --path . -- --authored-surface-materials
+godot --path . -- --authored-surface-first-pass
+godot --path . -- --satellite-surface
+```
+
+All versions use the same 1946 land cover, heights, water boundaries, and shared ground textures.
+The authored version paints land-cover classes with a world palette and regional palettes for Pará
+and the Nile. It loads its own colour tiles and skips the satellite-detail pack. World colour goes
+to level 5 (about 2.4 km per sample north–south), with colour down to level 7 (about 610 m) in the
+pilot regions. North Sinai, the desert west of the Nile Delta, and the central Namib Sand Sea
+get authored colour down to level 8 (about 305 m north–south) where it makes a visible difference.
+The fine land-cover and water tiles
+provide the close-up boundaries.
+
+The authored detail is stored in the RGB of the existing colour tiles at
+`data/base/surface-authored/<level>/<x>/<y>.tnsc`. Each tile is 257 × 257 samples on disk, with
+JPEG-compressed RGB and a separate water tone channel.
+The small `ground_materials.png` marks sand, rock, and where the renderer keeps more baked
+colour up close. The detailed dune and rock patterns live in the colour tiles themselves.
+The regional colours are art choices. Historical coverage comes from the existing 1946 reconstruction.
+
+The Nile pilot gives dune fields and rocky plateaus separate colours and close-up textures.
+The outlines are approximate and drawn from published mapping of Egyptian dunes and terrain.
+They apply to bare ground, so historical fields and wetlands retain their own appearance.
+Pará and the Nile also get gentle colour variation at country zoom. The two earlier authored
+packs are kept locally as `data/base/surface-authored-first-pass` and `data/base/surface-authored-materials`.
+
+For geographic detail, the baker reads the georeferenced Blue Marble imagery in the surface
+recipe's `detailImages` folder. It removes local average brightness and applies the remaining
+variation only within named natural formations on ground that both land-cover maps classify as bare.
+The [source imagery dates from 2004](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/).
+The named outlines restrict its use, and period maps remain the source for features that need
+historical placement. Close up, the shader retains the baked colour in desert interiors and uses
+the land-cover palette through mixed areas such as field edges.
+
+![The earlier materials and geographic detail passes alongside the satellite map](docs/authored_1946/geographic_comparison.jpg)
+
+In a five-view Godot capture at 1280×720 on a GTX 1070, the earlier geographic-detail bake recorded
+671 streamed tile reads and 676 MB of graphics memory. The satellite map recorded 826
+streamed tile reads and 927 MB on the same route. The read counts exclude pinned startup tiles.
+
+[First authored pass versus the materials pass](docs/authored_1946/detail_comparison.jpg)
+
+[Original satellite versus first authored comparison](docs/authored_1946/comparison.jpg)
+
+The central Namib trial expands the [earlier Sossusvlei pass](docs/authored_1946/namib_comparison.jpg)
+and gives the coastal sands, inland dunes and rocky foothills their own palettes.
+[Source decisions and comparison](docs/authored_1946/central_namib.md)
+
+Sources for the Nile textures and outlines include [Sand Seas and Dune Fields of Egypt](https://doi.org/10.3390/geosciences10030101),
+[Orbital Observations of Sand Distribution in the Western Desert of Egypt](https://repository.si.edu/bitstream/handle/10088/18968/nasm_197918.pdf),
+and the [groundwater study of the Moghra–Qattara area](https://doi.org/10.1080/20909977.2021.1913363).
+
+The authored pack is generated locally, like the other terrain packs. To build it from the historical
+land-cover and elevation sources, run this from `tns-godot` on Windows:
+
+```powershell
+dotnet run -c Release --project tools/terrain/TerrainTool -- authored tools/terrain/recipes/base_surface.json tools/terrain/recipes/authored_1946_palette.json --quick
+```
+
+The baker writes `data/base/surface-authored` and publishes it once complete. For a palette
+variation, copy and edit the palette JSON, then add `--output mods/my_palette/surface-authored`
+to bake into a new folder. The tool requires a fresh destination. A palette sets sRGB colours for
+each class and optional regional overrides with feathered edges. Each sand or rock feature has one
+outline in longitude and latitude, a colour and a transition width in kilometres. Optional
+`detailAreas` set the reference bounds, level, transition width and strength. Each area's
+`referenceMaterials` names the landform outlines allowed to use modern brightness variation.
+Optional `referenceExclusions` mask later development by point or route, with a buffer and a feather.
+A palette without any named references can be baked without Blue Marble. The same palette
+produces the distant colour tiles, the close-up colour atlas, and the small ground-material map.
+A baked palette mod replaces the complete authored
+colour pack. A mod containing only individual authored colour tiles overrides those tiles. Both use
+the existing mod load order and take effect in authored mode.
+
+**Comparing with today's world.** The Satellite map shows 1946 (see "The 1946 map" in
+`tools/terrain/README.md`). The old 2021 comparison is preserved in the
+[before-and-after views](docs/era_1946/). The modern heights are still used by the Timeless recipe.
+
+**Starting quickly: the tile index.** Each pack folder holds a `tiles.idx`, a list of every tile in
+it, which the game reads at start-up instead of listing all 257,000 tile files in thousands of
+folders. Listing them took up to 4 seconds whenever Windows didn't have the folders in memory,
+which was usually the case after a bake. The bakes write the index themselves, and delete it while
+they work, so a bake that stops halfway leaves no wrong list behind. A pack without one, such as a
+mod made by hand, is still listed folder by folder: `terrain index <pack folder>` writes one for it.
+The game's log says which way each pack was read ("from its index"). On 2026-12-01 a start from the
+2021 packs took 4.2 seconds with the index against 7.7 without; reading the five packs took 0.3
+seconds against about 4.
 
 The data credits are in `CREDITS.md`.
 

@@ -109,16 +109,75 @@ public sealed class TiffElevationSource : IElevationSource, IDisposable
         bool TouchesLongitude(double shift) => tile.East + shift >= west && tile.West + shift <= east;
     }
 
-    public void Fill(TileId tile, float[] heights)
+    public void Fill(TileId tile, float[] heights) => Fill(tile, heights, strict: false);
+
+    /// <summary>
+    /// Fills the tile's samples this file can give. Strict, it only fills samples between its own
+    /// pixel centres (TiffFolderSource then blends the strips between neighbouring files);
+    /// otherwise it also reaches a pixel and a half past its edge, repeating its edge pixels.
+    /// </summary>
+    public void Fill(TileId tile, float[] heights, bool strict)
     {
         // A source may describe longitudes as -180..180 or 0..360; try the tile both ways round.
         foreach (double shift in new[] { 0.0, 360.0, -360.0 })
         {
-            FillShifted(tile, heights, shift);
+            FillShifted(tile, heights, shift, strict);
         }
     }
 
-    private void FillShifted(TileId tile, float[] heights, double lonShift)
+    /// <summary>Whether this file's pixels are blended between (not averaged) for the tile's samples.</summary>
+    public bool IsBilinearFor(TileId tile)
+    {
+        double step = tile.SizeDeg / HeightTile.Intervals;
+        return step / _pixelX <= 1.5 && step / _pixelY <= 1.5;
+    }
+
+    /// <summary>
+    /// The value at a place up to a pixel outside this file's pixel centres, blended between its
+    /// pixels and held at its edge pixels beyond them, with how much it should count there: 1
+    /// between its pixel centres, falling to 0 a pixel beyond. Where two files meet, their counts
+    /// add to 1 across the strip between them, which makes a straight blend from one file's edge
+    /// pixels to the other's.
+    /// </summary>
+    public bool TrySeamSample(double lon, double lat, out float value, out double share)
+    {
+        value = 0f;
+        share = 0.0;
+        foreach (double shift in new[] { 0.0, 360.0, -360.0 })
+        {
+            double pxRaw = (lon + shift - West) / _pixelX - 0.5, pyRaw = (North - lat) / _pixelY - 0.5;
+            double dx = Math.Max(0.0, Math.Max(-pxRaw, pxRaw - (_tiff.Width - 1)));
+            double dy = Math.Max(0.0, Math.Max(-pyRaw, pyRaw - (_tiff.Height - 1)));
+            if (dx >= 1.0 || dy >= 1.0 || _tiff.Width < 2 || _tiff.Height < 2) continue;
+            double px = Math.Clamp(pxRaw, 0.0, _tiff.Width - 1), py = Math.Clamp(pyRaw, 0.0, _tiff.Height - 1);
+            int bx = Math.Min((int)px, _tiff.Width - 2), by = Math.Min((int)py, _tiff.Height - 2);
+            double fx = px - bx, fy = py - by;
+            var block = new float[4];
+            _tiff.ReadWindow(bx, by, 2, 2, block, _cache);
+            float noData = _noData.HasValue ? (float)_noData.Value : float.NaN;
+            double sum = 0.0, weight = 0.0;
+            for (int j = 0; j <= 1; j++)
+            {
+                for (int i = 0; i <= 1; i++)
+                {
+                    float v = block[j * 2 + i];
+                    if (float.IsNaN(v) || v == noData) continue;
+                    double w = (i == 0 ? 1.0 - fx : fx) * (j == 0 ? 1.0 - fy : fy);
+                    sum += v * w;
+                    weight += w;
+                }
+            }
+
+            if (weight <= 0.5) return false;
+            value = (float)(sum / weight * _valueScale + _valueOffset);
+            share = (1.0 - dx) * (1.0 - dy);
+            return true;
+        }
+
+        return false;
+    }
+
+    private void FillShifted(TileId tile, float[] heights, double lonShift, bool strict)
     {
         double tileWest = tile.West + lonShift;
         double tileEast = tile.East + lonShift;
@@ -136,10 +195,13 @@ public sealed class TiffElevationSource : IElevationSource, IDisposable
         int reachX = average ? (int)Math.Ceiling(ratioX * 0.5) + 1 : 2;
         int reachY = average ? (int)Math.Ceiling(ratioY * 0.5) + 1 : 2;
 
-        int x0 = Math.Clamp((int)Math.Floor((tileWest - West) / _pixelX) - reachX, 0, _tiff.Width - 1);
-        int x1 = Math.Clamp((int)Math.Ceiling((tileEast - West) / _pixelX) + reachX, 0, _tiff.Width - 1);
-        int y0 = Math.Clamp((int)Math.Floor((North - tile.North) / _pixelY) - reachY, 0, _tiff.Height - 1);
-        int y1 = Math.Clamp((int)Math.Ceiling((North - tile.South) / _pixelY) + reachY, 0, _tiff.Height - 1);
+        // The window always holds the two pixels at each edge of the file: where a tile only
+        // touches a small source (the 1946 valleys) within the slack past its edge, the samples
+        // are clamped to its last pixel and blended with the one before it.
+        int x0 = Math.Clamp((int)Math.Floor((tileWest - West) / _pixelX) - reachX, 0, Math.Max(_tiff.Width - 2, 0));
+        int x1 = Math.Clamp((int)Math.Ceiling((tileEast - West) / _pixelX) + reachX, Math.Min(1, _tiff.Width - 1), _tiff.Width - 1);
+        int y0 = Math.Clamp((int)Math.Floor((North - tile.North) / _pixelY) - reachY, 0, Math.Max(_tiff.Height - 2, 0));
+        int y1 = Math.Clamp((int)Math.Ceiling((North - tile.South) / _pixelY) + reachY, Math.Min(1, _tiff.Height - 1), _tiff.Height - 1);
         int windowWidth = x1 - x0 + 1, windowHeight = y1 - y0 + 1;
         var window = new float[windowWidth * windowHeight];
         _tiff.ReadWindow(x0, y0, windowWidth, windowHeight, window, _cache);
@@ -151,6 +213,7 @@ public sealed class TiffElevationSource : IElevationSource, IDisposable
         {
             double lat = tile.South + row * step;
             if (lat < South - slackY || lat > North + slackY) continue;
+            if (strict && (average ? lat < South || lat > North : (North - lat) / _pixelY - 0.5 < 0.0 || (North - lat) / _pixelY - 0.5 > _tiff.Height - 1)) continue;
             // Fractional pixel position, measured from pixel centres, counted from the top row.
             double py = Math.Clamp((North - lat) / _pixelY - 0.5, 0.0, _tiff.Height - 1);
 
@@ -160,6 +223,7 @@ public sealed class TiffElevationSource : IElevationSource, IDisposable
                 if (!float.IsNaN(heights[index])) continue;
                 double lon = tileWest + column * step;
                 if (lon < West - slackX || lon > East + slackX) continue;
+                if (strict && (average ? lon < West || lon > East : (lon - West) / _pixelX - 0.5 < 0.0 || (lon - West) / _pixelX - 0.5 > _tiff.Width - 1)) continue;
                 double px = Math.Clamp((lon - West) / _pixelX - 0.5, 0.0, _tiff.Width - 1);
 
                 double sum = 0.0, weight = 0.0;
@@ -199,7 +263,10 @@ public sealed class TiffElevationSource : IElevationSource, IDisposable
                     }
                 }
 
-                if (weight > 1e-6) heights[index] = (float)(sum / weight * _valueScale + _valueOffset);
+                // A sample between pixels takes a value only if the pixels with data carry at least
+                // half the blend. Otherwise one lone pixel of a sparse source (the 1946 valleys) was
+                // stretched over everything up to a pixel away, flattening steep valley sides.
+                if (weight > (average ? 1e-6 : 0.5)) heights[index] = (float)(sum / weight * _valueScale + _valueOffset);
             }
         }
     }
@@ -217,6 +284,21 @@ public sealed class TiffFolderSource : IElevationSource, IDisposable
     public double North { get; }
     public int NativeLevel { get; }
     public int FileCount => _files.Count;
+
+    /// <summary>The 1 x 1 degree squares (south-west corner, lat and lon) its files cover.</summary>
+    public HashSet<(int Lat, int Lon)> Squares()
+    {
+        var squares = new HashSet<(int Lat, int Lon)>();
+        foreach (TiffElevationSource file in _files)
+        {
+            for (int lat = (int)Math.Round(file.South); lat < (int)Math.Round(file.North); lat++)
+            {
+                for (int lon = (int)Math.Round(file.West); lon < (int)Math.Round(file.East); lon++) squares.Add((lat, lon));
+            }
+        }
+
+        return squares;
+    }
 
     public TiffFolderSource(string folder, BlockCache cache, SourceSettings settings)
     {
@@ -241,6 +323,19 @@ public sealed class TiffFolderSource : IElevationSource, IDisposable
         foreach (TiffElevationSource file in _files) file.Dispose();
     }
 
+    /// <summary>The height at a point, from the first file that covers it.</summary>
+    public bool TrySample(double lon, double lat, out float value)
+    {
+        foreach (TiffElevationSource file in _files)
+        {
+            if (lon < file.West || lon > file.East || lat < file.South || lat > file.North) continue;
+            if (file.TrySeamSample(lon, lat, out value, out _)) return true;
+        }
+
+        value = 0f;
+        return false;
+    }
+
     public int NativeLevelFor(TileId tile)
     {
         int level = -1;
@@ -254,12 +349,50 @@ public sealed class TiffFolderSource : IElevationSource, IDisposable
         return level;
     }
 
+    /// <summary>
+    /// Fills a tile from the files in three passes. First each file fills only the samples between
+    /// its own pixel centres. Then the samples in the strip between two files (half a pixel each
+    /// side of the join) are blended from both files' edge pixels, and where four files meet, from
+    /// all four. Last, each file fills what's still empty up to a pixel and a half past its edge,
+    /// repeating its edge pixels, for a lone file or the edge of the data. Before 2026-12-02 every
+    /// file did that last step at once, the first file in the list won, and a strip up to about 800 m
+    /// wide along each join between ETOPO's files (every 15°) and Copernicus's (every 1°) took
+    /// one file's edge pixel instead of a blend: a tiny ridge or trench the slope shading drew as
+    /// a straight line, as along 30° E west of the Nile delta.
+    /// </summary>
     public void Fill(TileId tile, float[] heights)
     {
-        foreach (TiffElevationSource file in _files)
+        var touching = _files.Where(f => f.NativeLevelFor(tile) >= 0).ToList();
+        foreach (TiffElevationSource file in touching) file.Fill(tile, heights, strict: true);
+        var blending = touching.Where(f => f.IsBilinearFor(tile)).ToList();
+        if (blending.Count > 1)
         {
-            if (file.NativeLevelFor(tile) >= 0) file.Fill(tile, heights);
+            double step = tile.SizeDeg / HeightTile.Intervals;
+            for (int row = 0; row < HeightTile.Samples; row++)
+            {
+                double lat = tile.South + row * step;
+                for (int column = 0; column < HeightTile.Samples; column++)
+                {
+                    int index = row * HeightTile.Samples + column;
+                    if (!float.IsNaN(heights[index])) continue;
+                    double lon = tile.West + column * step, sum = 0.0, shares = 0.0;
+                    int count = 0;
+                    foreach (TiffElevationSource file in blending)
+                    {
+                        if (!file.TrySeamSample(lon, lat, out float value, out double share) || share <= 0.0) continue;
+                        sum += value * share;
+                        shares += share;
+                        count++;
+                    }
+
+                    // Only a real join, with a file on each side; one file alone is left for the
+                    // last pass, so lone sources behave as they always did.
+                    if (count >= 2 && shares > 0.0) heights[index] = (float)(sum / shares);
+                }
+            }
         }
+
+        foreach (TiffElevationSource file in touching) file.Fill(tile, heights, strict: false);
     }
 }
 
@@ -363,12 +496,88 @@ public sealed class LayeredSource
     {
         var heights = new float[HeightTile.SampleCount];
         Array.Fill(heights, float.NaN);
-        for (int i = _layers.Count - 1; i >= 0; i--)
+        if (!_layers.Any(l => l is FeatheredSource))
         {
-            _layers[i].Fill(tile, heights);
+            // Top down: each source fills only what the ones above it left empty.
+            for (int i = _layers.Count - 1; i >= 0; i--) _layers[i].Fill(tile, heights);
+            return heights;
+        }
+
+        // Bottom up, so a feathered source can be blended with what's under it: elsewhere a
+        // source above replaces what's below wherever it has data, the same as top down.
+        double step = tile.SizeDeg / HeightTile.Intervals;
+        var mine = new float[HeightTile.SampleCount];
+        foreach (IElevationSource layer in _layers)
+        {
+            Array.Fill(mine, float.NaN);
+            layer.Fill(tile, mine);
+            var feathered = layer as FeatheredSource;
+            for (int row = 0; row < HeightTile.Samples; row++)
+            {
+                double lat = tile.South + row * step;
+                for (int column = 0; column < HeightTile.Samples; column++)
+                {
+                    int at = row * HeightTile.Samples + column;
+                    if (float.IsNaN(mine[at])) continue;
+                    if (feathered == null || float.IsNaN(heights[at])) heights[at] = mine[at];
+                    else heights[at] += (mine[at] - heights[at]) * (float)feathered.Weight(lat, tile.West + column * step);
+                }
+            }
         }
 
         return heights;
+    }
+}
+
+/// <summary>
+/// A source that fades into the sources under it near the edge of the 1 x 1 degree squares it
+/// covers (a source's "featherKm"). Copernicus covers only its 2,619 squares, and where it stopped,
+/// the slope shading went from 90 m detail to ETOPO's 463 m in one step along a straight line, as
+/// a cross at 8° E and 46° N in the Alps, where one square of four had none. The distance to the
+/// edge comes from the squares, not from what a tile holds, so tiles either side agree.
+/// </summary>
+public sealed class FeatheredSource : IElevationSource
+{
+    private readonly IElevationSource _inner;
+    private readonly HashSet<(int Lat, int Lon)> _squares;
+    private readonly double _km;
+
+    public FeatheredSource(IElevationSource inner, HashSet<(int Lat, int Lon)> squares, double km)
+    {
+        _inner = inner;
+        _squares = squares;
+        _km = km;
+    }
+
+    public string Name => _inner.Name + $" (fading over {_km:0} km at its edge)";
+    public double West => _inner.West;
+    public double South => _inner.South;
+    public double East => _inner.East;
+    public double North => _inner.North;
+    public int NativeLevel => _inner.NativeLevel;
+    public int NativeLevelFor(TileId tile) => _inner.NativeLevelFor(tile);
+    public void Fill(TileId tile, float[] heights) => _inner.Fill(tile, heights);
+
+    /// <summary>0 at the edge of its squares (and outside), rising smoothly to 1 at FeatherKm inside.</summary>
+    public double Weight(double lat, double lon)
+    {
+        int la = (int)Math.Floor(lat), lo = (int)Math.Floor(lon);
+        if (!_squares.Contains((la, lo))) return 0.0;
+        double cos = Math.Cos(lat * Math.PI / 180.0), nearest = double.MaxValue;
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if ((dx == 0 && dy == 0) || _squares.Contains((la + dy, lo + dx))) continue;
+                // Distance from the point to that square, in km.
+                double ex = Math.Max(Math.Max(lo + dx - lon, lon - (lo + dx + 1)), 0) * 111.195 * cos;
+                double ey = Math.Max(Math.Max(la + dy - lat, lat - (la + dy + 1)), 0) * 111.195;
+                nearest = Math.Min(nearest, Math.Sqrt(ex * ex + ey * ey));
+            }
+        }
+
+        double t = Math.Clamp(nearest / _km, 0.0, 1.0);
+        return t * t * (3 - 2 * t);
     }
 
 }
@@ -381,6 +590,10 @@ public sealed class SquareLimitedSource : IElevationSource, IDisposable
 {
     private readonly IElevationSource _inner;
     private readonly HashSet<(int Lat, int Lon)> _squares;
+
+    /// <summary>The squares it is limited to, and the source inside.</summary>
+    public HashSet<(int Lat, int Lon)> SquareSet => _squares;
+    public IElevationSource Inner => _inner;
 
     public SquareLimitedSource(IElevationSource inner, HashSet<(int Lat, int Lon)> squares)
     {

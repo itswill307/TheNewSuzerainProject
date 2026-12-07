@@ -34,7 +34,8 @@ param(
         "crop_africa=crop_nigeria,crop_middle_east=crop_nineveh,crop_australia=crop_australia," +
         "tree_boreal=tree_boreal,tree_north_america=tree_pennsylvania,grass_africa=grass_savanna," +
         "grass_latin_america=grass_savanna,shrub_north_america=shrub_oregon"),
-    [string]$Tool = "$PSScriptRoot/TerrainTool/bin/Release/net8.0/terrain.exe"
+    [string]$Tool = "$PSScriptRoot/TerrainTool/bin/Release/net10.0/terrain.exe",
+    [string]$Derived = "$PSScriptRoot/../../../terrain-derived"
 )
 
 $env:PATH = "C:\Program Files\GDAL;$env:PATH"
@@ -43,8 +44,8 @@ $picked = @{}
 foreach ($pair in $Pick.Split(',', [StringSplitOptions]::RemoveEmptyEntries)) { $k, $v = $pair.Split('='); $picked[$k] = $v }
 
 # The samples of a set as PNGs, and as textures (every sample, named after it) beside them.
-function Convert-Set([string]$folder) {
-    $png = Join-Path $folder "png"
+function Convert-Set([string]$folder, [string]$cache) {
+    $png = Join-Path $cache "png"
     New-Item -ItemType Directory -Force $png | Out-Null
     foreach ($tif in Get-ChildItem $folder -Filter *.tif) {
         $target = Join-Path $png ($tif.BaseName + ".png")
@@ -56,15 +57,23 @@ function Convert-Set([string]$folder) {
 }
 
 $sets = @()
-if (Test-Path $LargeSamples) { $sets += [pscustomobject]@{ Folder = $LargeSamples; Km = $LargeKm } }
-$sets += [pscustomobject]@{ Folder = $Samples; Km = $SmallKm }
+$smallCache = if (!$PSBoundParameters.ContainsKey('Derived') -and $PSBoundParameters.ContainsKey('Samples')) {
+    $Samples
+} else { Join-Path $Derived 'sentinel2_samples' }
+if (Test-Path $LargeSamples) {
+    $largeCache = if (!$PSBoundParameters.ContainsKey('Derived') -and $PSBoundParameters.ContainsKey('LargeSamples')) {
+        $LargeSamples
+    } else { Join-Path $Derived 'sentinel2_samples_88km' }
+    $sets += [pscustomobject]@{ Folder = $LargeSamples; Cache = $largeCache; Km = $LargeKm }
+}
+$sets += [pscustomobject]@{ Folder = $Samples; Cache = $smallCache; Km = $SmallKm }
 
 # Each kind's standard texture from the first set (large first) that has its sample.
 $sizes = @()
 $textureOf = @{}
 foreach ($set in $sets) {
-    $png = Convert-Set $set.Folder
-    $all = Join-Path $set.Folder "textures"
+    $png = Convert-Set $set.Folder $set.Cache
+    $all = Join-Path $set.Cache "textures"
     $have = Get-ChildItem $png -Filter *.png | ForEach-Object { $_.BaseName }
     # This set makes the kinds whose chosen sample it has and that no earlier set made.
     $pickHere = @()

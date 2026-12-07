@@ -32,6 +32,8 @@ public sealed class SurfaceBaker
     private const float LakeTone = 1f;
 
     private readonly SurfaceRecipe _recipe;
+    private readonly AuthoredPalette _authored;
+    private readonly AuthoredColourDetail _authoredDetail;
     private readonly LandCover _cover;
     private readonly LandCover _fill;
     private readonly HashSet<(int Lat, int Lon)> _openSquares;
@@ -66,10 +68,13 @@ public sealed class SurfaceBaker
 
     private readonly WorkTimer _work = new();
 
-    public SurfaceBaker(SurfaceRecipe recipe, LandCover cover, ColourTable colours, IElevationSource elevation, double[][] regions,
-        LandCover fill = null, bool update = false, HashSet<(int Lat, int Lon)> openSquares = null)
+    internal SurfaceBaker(SurfaceRecipe recipe, LandCover cover, ColourTable colours, IElevationSource elevation, double[][] regions,
+        LandCover fill = null, bool update = false, HashSet<(int Lat, int Lon)> openSquares = null,
+        AuthoredPalette authored = null, AuthoredColourDetail authoredDetail = null)
     {
         _recipe = recipe;
+        _authored = authored;
+        _authoredDetail = authoredDetail;
         _openSquares = openSquares;
         _cover = cover;
         _fill = fill;
@@ -91,12 +96,17 @@ public sealed class SurfaceBaker
     public void Run(int threads)
     {
         var timer = Stopwatch.StartNew();
-        Console.WriteLine($"Painting \"{_recipe.Name}\": land cover at levels {_recipe.CoverMinLevel}-{_recipe.MaxLevel}, " +
-                          $"blended colour to level {_recipe.ColourMaxLevel}, water to level {_recipe.WaterMaxLevel}");
+        Console.WriteLine(_authored == null
+            ? $"Painting \"{_recipe.Name}\": land cover at levels {_recipe.CoverMinLevel}-{_recipe.MaxLevel}, blended colour to level {_recipe.ColourMaxLevel}, water to level {_recipe.WaterMaxLevel}"
+            : $"Painting \"{_recipe.Name}\": world colour to level {_authored.WorldLevel}, finest colour to level {_recipe.ColourMaxLevel}");
         Directory.CreateDirectory(_colourOutput);
-        Directory.CreateDirectory(_waterOutput);
-        Directory.CreateDirectory(_coverOutput);
-        _colours.SaveAtlas(Path.Combine(_coverOutput, ColourTable.AtlasFileName));
+        if (_authored == null)
+        {
+            Directory.CreateDirectory(_waterOutput);
+            Directory.CreateDirectory(_coverOutput);
+            foreach (string pack in new[] { _coverOutput, _colourOutput, _waterOutput }) PackIndex.Delete(pack);
+        }
+        _colours.SaveAtlas(Path.Combine(_authored == null ? _coverOutput : _colourOutput, ColourTable.AtlasFileName));
         if (_update)
         {
             int removed = PackUpdate.DeleteInside(_coverOutput, SurfaceTile.CoverExtension, _regions)
@@ -107,8 +117,11 @@ public sealed class SurfaceBaker
 
         // An update re-decides only its boxes and the tiles above them, so it starts from the saved records.
         _colourLog = new DecisionLog(_colourOutput, _update);
-        _waterLog = new DecisionLog(_waterOutput, _update);
-        _coverLog = new DecisionLog(_coverOutput, _update);
+        if (_authored == null)
+        {
+            _waterLog = new DecisionLog(_waterOutput, _update);
+            _coverLog = new DecisionLog(_coverOutput, _update);
+        }
 
         var roots = new List<TileId>();
         for (int y = 0; y < TileId.RowsAt(3); y++)
@@ -132,7 +145,16 @@ public sealed class SurfaceBaker
             if (_update && !InRegion(top)) continue;
             Built built = Build(top, finished);
             WriteColour(top, built.Planes);
-            WriteWater(top, built.Planes);
+            if (_authored == null) WriteWater(top, built.Planes);
+        }
+
+        if (_authored != null)
+        {
+            WriteInfo(_colourOutput, "colour", _colourTiles, _colourBytes, timer.Elapsed);
+            _colourLog.Save();
+            PackIndex.Write(_colourOutput, SurfaceTile.ColourExtension);
+            Console.WriteLine($"Authored surface: {_colourTiles.Sum()} tiles, {_colourBytes.Sum() / 1e6:0.0} MB.");
+            return;
         }
 
         if (_update)
@@ -156,6 +178,9 @@ public sealed class SurfaceBaker
         _colourLog.Save();
         _waterLog.Save();
         _coverLog.Save();
+        PackIndex.Write(_coverOutput, SurfaceTile.CoverExtension);
+        PackIndex.Write(_colourOutput, SurfaceTile.ColourExtension);
+        PackIndex.Write(_waterOutput, SurfaceTile.WaterExtension);
         _work.Print("Ground");
         Console.WriteLine("  level    cover tiles        size  colour tiles        size   water tiles        size");
         for (int level = 0; level <= _recipe.MaxLevel; level++)
@@ -202,9 +227,10 @@ public sealed class SurfaceBaker
     private int LeafLevel(TileId id)
     {
         if (!InRegion(id)) return id.Level;
-        if (HasCover(id)) return _recipe.MaxLevel;
+        int maxLevel = _authored?.LevelAt(id) ?? _recipe.MaxLevel;
+        if (HasCover(id)) return maxLevel;
         // No land cover: open sea, where the sea bed is all there is to show, or Antarctica.
-        return Math.Min(id.South < -60 ? 7 : 5, _recipe.MaxLevel);
+        return Math.Min(id.South < -60 ? 7 : 5, maxLevel);
     }
 
     /// <summary>How deep blended colour goes here: deeper on open ground (OpenSquares).</summary>
@@ -260,10 +286,12 @@ public sealed class SurfaceBaker
             // every tile came to its limit.
             if (child.Level <= ColourMaxLevelAt(child))
             {
-                double changed = ColourChangedKm2(up, children[i].Planes, child);
+                bool authoredDetail = _authored?.HasDetail(child) == true;
+                double limit = authoredDetail ? Math.Min(_recipe.ColourAreaKm2, 8) : _recipe.ColourAreaKm2;
+                double changed = ColourChangedKm2(up, children[i].Planes, child, authoredDetail);
                 bool below = children[i].ColourBelow;
-                bool keep = forced || below || changed > _recipe.ColourAreaKm2;
-                _colourLog.Add(child, changed, _recipe.ColourAreaKm2, keep, below ? 'b' : forced ? 'f' : 'm');
+                bool keep = forced || below || changed > limit;
+                _colourLog.Add(child, changed, limit, keep, below ? 'b' : forced ? 'f' : 'm');
                 if (keep)
                 {
                     WriteColour(child, children[i].Planes);
@@ -273,7 +301,7 @@ public sealed class SurfaceBaker
             }
             else if (_update) PackUpdate.DeleteIfThere(_colourOutput, child, SurfaceTile.ColourExtension);
 
-            if (child.Level <= _recipe.WaterMaxLevel)
+            if (_authored == null && child.Level <= _recipe.WaterMaxLevel)
             {
                 double changed = CoastMovedKm2(up, children[i].Planes, child);
                 bool below = children[i].WaterBelow;
@@ -290,7 +318,7 @@ public sealed class SurfaceBaker
 
             // Land cover: every tile with any land at the first cover level, so the sharp view
             // is available everywhere on land; below that only where the edges move.
-            if (child.Level >= _recipe.CoverMinLevel && child.Level <= CoverMaxLevelAt(child))
+            if (_authored == null && child.Level >= _recipe.CoverMinLevel && child.Level <= CoverMaxLevelAt(child))
             {
                 double changed = CoverChangedKm2(parent[Kind], children[i].Planes[Kind], child);
                 bool below = children[i].CoverBelow;
@@ -505,6 +533,13 @@ public sealed class SurfaceBaker
                     if (c == Cover.Water || counts[c] == 0) continue;
                     var colour = _colours.Sample(c, latitude, longitude);
                     float w = counts[c] / (float)land;
+                    if (c == Cover.Bare && _authoredDetail != null)
+                        w *= _authoredDetail.Multiplier(latitude, longitude);
+                    if (_authored?.Auto != null && AutoColour.Handles(c))
+                    {
+                        colour = _authored.Auto.ClassColour(c, colour, latitude, longitude);
+                        w *= _authored.Auto.Multiplier(latitude, longitude);
+                    }
                     r += colour.R * w;
                     g += colour.G * w;
                     b += colour.B * w;
@@ -831,12 +866,12 @@ public sealed class SurfaceBaker
     }
 
     /// <summary>Ground (sq km) where the tile shows land or water colours the tile above cannot.</summary>
-    private double ColourChangedKm2(float[][] up, float[][] child, TileId id)
+    private double ColourChangedKm2(float[][] up, float[][] child, TileId id, bool authoredDetail)
     {
         int offsetX = (id.X & 1) * HeightTile.Intervals, offsetY = (id.Y & 1) * HeightTile.Intervals;
         const int fine = HeightTile.Intervals * 2 + 1;
         // Compare in square-root space, close to how different colours look.
-        float limit = (float)_recipe.ColourTolerance;
+        float limit = authoredDetail ? (float)Math.Min(_recipe.ColourTolerance, 0.018) : (float)_recipe.ColourTolerance;
         double changed = 0;
         for (int row = 0; row < N; row++)
         {
@@ -915,7 +950,7 @@ public sealed class SurfaceBaker
     {
         var data = new byte[Count];
         for (int i = 0; i < Count; i++) data[i] = (byte)planes[Kind][i];
-        long bytes = Write(_coverOutput, id.PathWith(SurfaceTile.CoverExtension), new SurfaceTile(1, data).Encode(predict: false));
+        long bytes = Write(_coverOutput, id.PathWith(SurfaceTile.CoverExtension), new SurfaceTile(1, data).Encode(null, false, BakeSettings.Zlib));
         Interlocked.Increment(ref _coverTiles[id.Level]);
         Interlocked.Add(ref _coverBytes[id.Level], bytes);
     }
@@ -932,7 +967,7 @@ public sealed class SurfaceBaker
         }
 
         long bytes = Write(_colourOutput, id.PathWith(SurfaceTile.ColourExtension),
-            new SurfaceTile(4, data).Encode(rgb => Jpeg.Encode(rgb, N, N, _recipe.ColourQuality)));
+            new SurfaceTile(4, data).Encode(rgb => Jpeg.Encode(rgb, N, N, _recipe.ColourQuality), true, BakeSettings.Zlib));
         Interlocked.Increment(ref _colourTiles[id.Level]);
         Interlocked.Add(ref _colourBytes[id.Level], bytes);
     }
@@ -948,7 +983,7 @@ public sealed class SurfaceBaker
             float share = MathF.Round(Math.Clamp(planes[Water][i], 0f, 1f) * steps) / steps;
             data[i] = (byte)MathF.Round(share * 255f);
         }
-        long bytes = Write(_waterOutput, id.PathWith(SurfaceTile.WaterExtension), new SurfaceTile(1, data).Encode());
+        long bytes = Write(_waterOutput, id.PathWith(SurfaceTile.WaterExtension), new SurfaceTile(1, data).Encode(null, true, BakeSettings.Zlib));
         Interlocked.Increment(ref _waterTiles[id.Level]);
         Interlocked.Add(ref _waterBytes[id.Level], bytes);
     }

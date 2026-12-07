@@ -12,7 +12,10 @@ namespace Tns.Tools.Terrain;
 /// </summary>
 public static class PngImage
 {
-    public static byte[] ReadRgb(string path, out int width, out int height)
+    public static byte[] ReadRgb(string path, out int width, out int height) => ReadRgb(path, out width, out height, out _);
+
+    /// <summary>The RGB pixels, and the alpha of each (255 where the PNG has none).</summary>
+    public static byte[] ReadRgb(string path, out int width, out int height, out byte[] alpha)
     {
         using var file = File.OpenRead(path);
         Span<byte> signature = stackalloc byte[8];
@@ -65,6 +68,7 @@ public static class PngImage
         }
 
         var rgb = new byte[(long)width * height * 3];
+        alpha = new byte[(long)width * height];
         int stride = width * channels;
         var previous = new byte[stride];
         var current = new byte[stride];
@@ -78,6 +82,7 @@ public static class PngImage
             for (int x = 0; x < width; x++)
             {
                 int source = x * channels;
+                alpha[(long)row * width + x] = channels == 4 ? current[source + 3] : channels == 2 ? current[source + 1] : (byte)255;
                 if (channels >= 3)
                 {
                     rgb[at + x * 3] = current[source];

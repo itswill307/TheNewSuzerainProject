@@ -1,0 +1,66 @@
+Claude Code handoff for The New Suzerain
+
+Assignment
+
+You are the regional subagent in a parallel terrain pass. Own one region from
+source review through a verified Godot comparison. Codex can work on a different
+region concurrently and will review the two contributions before the combined
+bake. A region named in your launch prompt takes precedence over the default.
+
+Default region
+
+Use the western Sahara around the project's Erg Chech capture. Start with a
+pilot box of west -4.0, south 23.0, east 0.0, north 26.0 degrees. Confirm what
+landforms are inside that box from sources before drawing or naming them.
+
+Start here
+
+Follow the shared workflow in tns-godot/docs/terrain_generation_workflow.md.
+Open the authored 1946 section of tns-godot/README.md, the central Namib trial
+in tns-godot/docs/authored_1946/central_namib.md, and the palette in
+tns-godot/tools/terrain/recipes/authored_1946_palette.json. The Namib trial is
+the comparison standard for historical decisions and visual quality.
+
+Work in the Claude-assigned checkout or worktree, using the same starting
+snapshot as Codex. Give your bake and captures fresh output folders. The raw
+terrain inputs and baked packs are local, ignored data. Use shared source data
+read-only and check the documented paths before baking. Report missing inputs
+with their paths so the combined run can use the correct local data.
+
+Parallel work
+
+Use one research subagent if Claude Code subagents are available. Give it a
+read-only assignment to find dated maps and primary sources for the region and
+flag places where modern data would be wrong in 1946. Ask for source links,
+dates, geographic bounds or coordinates, and confidence. While it researches,
+review the local terrain data, palette and camera views yourself. Apply the
+findings in your regional worktree after checking the evidence.
+
+Historical decisions and terrain art
+
+For each source, record its date, what it can establish about 1946, and the
+correction or exclusion you applied. Use existing reliable relief for broad
+terrain shapes. Use modern imagery for brightness variation inside mapped
+natural formations only where it is plausible for the period. Use dated evidence
+to place roads, settlements, reservoirs and other human features. State any
+historical uncertainty that needs review.
+
+Use the existing four-pack pipeline. Define the region's palette, material
+outlines, detail areas and imagery exclusions with the current recipe fields.
+Choose colours that fit the actual geology and vegetation. Check the result
+at the perimeter as well as in the centre so the region reads as continuous
+terrain. If you find a shared pipeline change would help, report it separately
+for Codex to coordinate.
+
+Verification and return
+
+Bake the regional changes and capture the authored and five-pack maps at the
+same close and country camera views. Check recognizable landforms, sharp
+water and land-cover boundaries, and the transition into neighboring terrain.
+Compare the rendered detail as well as the tile level. Use the memory and tile
+read measurements when available.
+
+Return your branch or worktree and changed files, the regional palette changes,
+a short source and correction log, the output pack path, and the comparison
+screenshots. List any unresolved historical or visual issues. Codex will use
+the regional edits and source notes for the combined bake and review.

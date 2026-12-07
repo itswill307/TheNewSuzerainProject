@@ -1,26 +1,70 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene format=3 uid="uid://c0kkgvybhyp81"]
 
-[ext_resource type="Script" path="res://src/Map/MapView.cs" id="1_view"]
-[ext_resource type="Shader" path="res://shaders/map/map_terrain.gdshader" id="2_shader"]
-[ext_resource type="Script" path="res://src/Map/MapInput.cs" id="4_input"]
-[ext_resource type="Script" path="res://src/Map/Terrain/TerrainRenderer.cs" id="5_terrain"]
+[ext_resource type="Script" uid="uid://687i5qluudcs" path="res://src/Map/MapView.cs" id="1_view"]
+[ext_resource type="Shader" uid="uid://cy6lpdpobjkk7" path="res://shaders/map/map_terrain.gdshader" id="2_shader"]
+[ext_resource type="Script" uid="uid://bndhqjf6122k6" path="res://src/Map/MapInput.cs" id="4_input"]
+[ext_resource type="Script" uid="uid://ddgdnij1cer0a" path="res://src/Map/Terrain/TerrainRenderer.cs" id="5_terrain"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_map"]
+render_priority = 0
 shader = ExtResource("2_shader")
+shader_parameter/use_authored_materials = false
+shader_parameter/show_authored_grain = true
+shader_parameter/use_surface = false
+shader_parameter/show_cover = true
+shader_parameter/show_detail = true
+shader_parameter/show_distant_colour = true
+shader_parameter/ground_layer = PackedInt32Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+shader_parameter/use_ground_regions = false
+shader_parameter/ground_region_layer = PackedInt32Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+shader_parameter/ground_zone_layer = PackedInt32Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+shader_parameter/use_ground_textures = false
+shader_parameter/ground_texture_strength = 1.0
+shader_parameter/ground_kind_km = PackedFloat32Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+shader_parameter/ground_texture_far_km = 0.35
+shader_parameter/ground_hexagons = true
+shader_parameter/radius_km = 6371.0
+shader_parameter/view_lat = 0.0
+shader_parameter/view_lon = 0.0
+shader_parameter/fold = 0.0
+shader_parameter/projection_blend = 0.5
+shader_parameter/elevation_scale = 0.0
+shader_parameter/relief_strength = 0.5
+shader_parameter/relief_exaggeration = 3.0
+shader_parameter/sea_shallow = Color(0.23, 0.45, 0.52, 1)
+shader_parameter/sea_shelf = Color(0.1, 0.25, 0.38, 1)
+shader_parameter/sea_deep = Color(0.04, 0.09, 0.2, 1)
+shader_parameter/lake_colour = Color(0.08, 0.17, 0.23, 1)
+shader_parameter/coast_softness = 0.75
+shader_parameter/cover_sharpness = 2.0
+shader_parameter/cover_fade_km = Vector2(0.7, 0.2)
+shader_parameter/procedural_strength = 0.0
+shader_parameter/procedural_contrast = 0.2
+shader_parameter/procedural_relief = 0.08
+shader_parameter/show_graticule = false
+shader_parameter/graticule_step_deg = 10.0
+shader_parameter/show_tissot = false
+shader_parameter/tissot_radius_km = 250.0
+shader_parameter/show_target_ring = false
+shader_parameter/target_ring_radius_km = 600.0
+shader_parameter/marker = Vector3(0, 0, 0)
+shader_parameter/show_tile_levels = false
+shader_parameter/height_decode = Vector2(32767.5, -12000)
+shader_parameter/inland_water_m = 25.0
 
-[node name="Map" type="Node3D"]
+[node name="Map" type="Node3D" unique_id=1842052109]
 script = ExtResource("1_view")
 
-[node name="Terrain" type="Node3D" parent="."]
+[node name="Terrain" type="Node3D" parent="." unique_id=1645405227]
 script = ExtResource("5_terrain")
 Material = SubResource("ShaderMaterial_map")
 
-[node name="Camera" type="Camera3D" parent="."]
+[node name="Camera" type="Camera3D" parent="." unique_id=421516969]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 40000)
 current = true
 fov = 30.0
 near = 100.0
 far = 120000.0
 
-[node name="Input" type="Node" parent="."]
+[node name="Input" type="Node" parent="." unique_id=1598384790]
 script = ExtResource("4_input")

@@ -6,12 +6,12 @@
 tools/**/bin/
 tools/**/obj/
 
-# Baked terrain is rebuilt from tools/terrain/recipes
-data/base/terrain*/
-data/base/surface*/
-data/base/water*/
-data/base/cover*/
-data/base/detail*/
+# Local terrain packs and comparison maps. Keep the shared project assets tracked.
+/data/*
+!/data/.gdignore
+!/data/base/
+/data/base/*
+!/data/base/ground/
 
 # Keep terrain code and recipes visible despite the parent repository's terrain folder rule.
 !/src/Core/Terrain/

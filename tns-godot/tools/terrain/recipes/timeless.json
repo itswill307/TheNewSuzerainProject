@@ -1,0 +1,34 @@
+{
+  // The colour picture of a typical year without snow (terrain timeless recipes/timeless.json),
+  // from ECMWF's albedo climatology: NASA MODIS, snow-free and gap-filled, every month of
+  // 2017-2021 averaged (download_brdf_climatology.ps1, then prepare_brdf_climatology.ps1).
+  // modern_timeless.json uses the picture as its colourImage.
+  "name": "Timeless colour",
+  "climatology": "../../../../terrain-derived/brdf_climatology/tif",
+  "output": "../../../../terrain-derived/brdf_climatology/timeless",
+
+  // The colour looking straight down with the sun this far from straight up, the same for every
+  // place and month, so no season's sun shows as a ground colour.
+  "solarZenithDeg": 45,
+
+  // How much each month counts in the typical year, by ECMWF's quality status of the value (the
+  // list is in the quality files): [first status, last status, weight]. 0-1 seen that month, 2-5
+  // borrowed from one or two months away, 6-8 poor fits, 24-26 capped on very bright ground (ice
+  // sheets, salt flats). Anything else counts 0: 9-20 borrowed from three to six months away,
+  // that is another season, and 21-23 filled from the points round about. A place with no month
+  // that counts takes the plain average of all twelve.
+  "qualityWeights": [[0, 0, 1], [1, 1, 0.75], [2, 3, 0.5], [4, 5, 0.25], [6, 8, 0.1], [24, 26, 0.5]],
+
+  // The tone curve (reflectance to the picture's colour). It is fitted to Blue Marble's July once,
+  // so the map keeps its familiar look, and kept as a small table to edit by hand; --retone fits
+  // it again.
+  "tone": "../timeless_tone.csv",
+  "toneReference": "../../../../terrain-sources/bluemarble_2km/bluemarbleworld.200407x21600x10800.png",
+  "toneMonth": 7,
+
+  // The sharper picture (terrain timeless recipes/timeless.json --pattern): the picture above times
+  // the light and dark of the 1 km albedo (prepare_brdf_climatology.ps1 -Pattern), as parts that
+  // modern_timeless.json reads as its detailImages.
+  "pattern": "../../../../terrain-derived/brdf_climatology/tif_1km",
+  "patternOutput": "../../../../terrain-derived/brdf_climatology/pattern_1km"
+}

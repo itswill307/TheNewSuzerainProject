@@ -21,6 +21,9 @@ namespace Tns.Tools.Terrain;
 public sealed class ColourTable
 {
     public const int CellsPerDegree = 4;
+
+    /// <summary>How much brighter than the forest over about 180 km the forest nearby may be (see Measure).</summary>
+    private const float ForestLighter = 1.15f;
     public const int Width = 360 * CellsPerDegree;
     public const int Height = 180 * CellsPerDegree;
     private const double KmPerDegree = 111.195;
@@ -29,6 +32,17 @@ public sealed class ColourTable
     private readonly float[][] _colours;
 
     private ColourTable(float[][] colours) => _colours = colours;
+
+    public static ColourTable FromPalette(AuthoredPalette palette, string materialPath)
+    {
+        var grids = new float[Cover.Count][];
+        for (int kind = 0; kind < Cover.Count; kind++)
+        {
+            grids[kind] = new float[Width * Height * 3];
+            palette.Paint(grids[kind], Cover.Names[kind], materialPath);
+        }
+        return new ColourTable(grids);
+    }
 
     public static readonly float[] SrgbToLinear = MakeSrgbTable();
 
@@ -69,6 +83,9 @@ public sealed class ColourTable
         return (Mix(0), Mix(1), Mix(2));
     }
 
+    /// <summary>A class's whole grid, laid out as in the table (linear RGB, row 0 at the north edge).</summary>
+    internal float[] Grid(int cover) => _colours[cover];
+
     /// <summary>Replaces a class's colour everywhere (a recipe override). sRGB 0-1 in, as people pick colours.</summary>
     public void SetEverywhere(int cover, double r, double g, double b)
     {
@@ -89,10 +106,11 @@ public sealed class ColourTable
 
     /// <summary>
     /// Measures the table. <paramref name="picture"/> is an RGB image of the whole world in plain
-    /// latitude/longitude (row 0 at 90° N).
+    /// latitude/longitude (row 0 at 90° N). <paramref name="forestCap"/>: how much brighter than
+    /// the forest over about 180 km the forest nearby may be (0 for no limit; see below).
     /// </summary>
     public static ColourTable Measure(LandCover cover, byte[] picture, int pictureWidth, int pictureHeight,
-        double radiusKm, int threads)
+        double radiusKm, int threads, float forestCap = ForestLighter)
     {
         int cells = Width * Height;
         var sums = new float[Cover.Count][];
@@ -191,6 +209,10 @@ public sealed class ColourTable
 
         // Near: about radiusKm. Wide: six times that. Then the world average.
         double nearCells = radiusKm / KmPerDegree * CellsPerDegree;
+        // The trust in the wider colour is a weight in picture pixels, set for Blue Marble's 60 a
+        // degree. A coarser picture puts fewer pixels in the same ground (a ninth at 20 a degree),
+        // so the trust shrinks with it; otherwise its local colours would lean on the world average.
+        float density = (float)(picturePerDegree / 60.0 * (picturePerDegree / 60.0));
         var colours = new float[Cover.Count][];
         Parallel.For(0, Cover.Count, new ParallelOptions { MaxDegreeOfParallelism = threads }, c =>
         {
@@ -203,20 +225,38 @@ public sealed class ColourTable
             }
 
             var fallback = Cover.Fallback[c];
-            float[] worldColour = totalWeight > 50
+            float[] worldColour = totalWeight > 50 * density
                 ? new[] { (float)(world[0] / totalWeight), (float)(world[1] / totalWeight), (float)(world[2] / totalWeight) }
                 : new[] { fallback.R, fallback.G, fallback.B };
 
             float[] wideSums = Blur(sums[c], 3, nearCells * 6), wideWeights = Blur(weights[c], 1, nearCells * 6);
             float[] nearSums = Blur(sums[c], 3, nearCells), nearWeights = Blur(weights[c], 1, nearCells);
-            const float wideTrust = 40f, nearTrust = 15f;
+            float wideTrust = 40f * density, nearTrust = 15f * density;
             var result = new float[cells * 3];
             for (int i = 0; i < cells; i++)
             {
+                var wideColour = new float[3];
                 for (int k = 0; k < 3; k++)
                 {
                     float wide = (wideSums[i * 3 + k] + wideTrust * worldColour[k]) / (wideWeights[i] + wideTrust);
+                    wideColour[k] = wide;
                     result[i * 3 + k] = (nearSums[i * 3 + k] + nearTrust * wide) / (nearWeights[i] + nearTrust);
+                }
+
+                // Forest measured where it's been cleared and farmed since (Rondônia, Mato Grosso)
+                // comes out pale: the 2004 picture shows the clearings among what WorldCover calls
+                // forest in 2021. Where the forest nearby is more than ForestLighter brighter than
+                // the forest round it over about 180 km, it's brought back to that, so forest the
+                // 1946 map restores there isn't painted as a pale haze.
+                if (c == Cover.Tree && forestCap > 0)
+                {
+                    float near = result[i * 3] + result[i * 3 + 1] + result[i * 3 + 2];
+                    float far = wideColour[0] + wideColour[1] + wideColour[2];
+                    if (far > 0 && near > far * forestCap)
+                    {
+                        float scale = far * forestCap / near;
+                        for (int k = 0; k < 3; k++) result[i * 3 + k] *= scale;
+                    }
                 }
             }
 
@@ -361,6 +401,72 @@ public sealed class ColourTable
         }
 
         canvas.SavePng(path);
+    }
+
+    /// <summary>
+    /// A copy with a repainted atlas (cover_colours.png, as SaveAtlas writes it) laid over: each
+    /// cell times its atlas pixel's change, edited over measured in linear light, blended between
+    /// the nearest pixels. Pixels left as they were change nothing. For the distant colour of a
+    /// recoloured map (the surface recipe's "coverColourEdits"); the detail keeps the measured
+    /// table, so the pattern stays the ground's own and both zooms show the new colour.
+    /// </summary>
+    public ColourTable WithAtlasEdits(byte[] edited, out int changedPixels)
+    {
+        if (edited.Length != AtlasWidth * AtlasHeight * Cover.Count * 3)
+            throw new InvalidDataException($"An edited {AtlasFileName} must be {AtlasWidth} x {AtlasHeight * Cover.Count}, like the one the bake writes.");
+        const int scale = Width / AtlasWidth;
+        changedPixels = 0;
+        var result = new float[Cover.Count][];
+        for (int c = 0; c < Cover.Count; c++)
+        {
+            // The change of each atlas pixel, as measured by SaveAtlas against the edit.
+            var ratio = new float[AtlasWidth * AtlasHeight * 3];
+            for (int y = 0; y < AtlasHeight; y++)
+            {
+                for (int x = 0; x < AtlasWidth; x++)
+                {
+                    int a = y * AtlasWidth + x, e = ((c * AtlasHeight + y) * AtlasWidth + x) * 3;
+                    bool changed = false;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float sum = 0;
+                        for (int dy = 0; dy < scale; dy++)
+                            for (int dx = 0; dx < scale; dx++) sum += _colours[c][((y * scale + dy) * Width + x * scale + dx) * 3 + k];
+                        byte measured = LinearToSrgb(sum / (scale * scale));
+                        byte now = edited[e + k];
+                        changed |= now != measured;
+                        ratio[a * 3 + k] = now == measured ? 1f : SrgbToLinear[now] / Math.Max(SrgbToLinear[measured], 1e-4f);
+                    }
+
+                    if (changed) changedPixels++;
+                }
+            }
+
+            result[c] = new float[_colours[c].Length];
+            for (int y = 0; y < Height; y++)
+            {
+                double fy = (y + 0.5) / scale - 0.5;
+                int y0 = (int)Math.Floor(fy);
+                float ty = (float)(fy - y0);
+                int ya = Math.Clamp(y0, 0, AtlasHeight - 1), yb = Math.Clamp(y0 + 1, 0, AtlasHeight - 1);
+                for (int x = 0; x < Width; x++)
+                {
+                    double fx = (x + 0.5) / scale - 0.5;
+                    int x0 = (int)Math.Floor(fx);
+                    float tx = (float)(fx - x0);
+                    int xa = (x0 % AtlasWidth + AtlasWidth) % AtlasWidth, xb = (xa + 1) % AtlasWidth;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float top = ratio[(ya * AtlasWidth + xa) * 3 + k] * (1 - tx) + ratio[(ya * AtlasWidth + xb) * 3 + k] * tx;
+                        float bottom = ratio[(yb * AtlasWidth + xa) * 3 + k] * (1 - tx) + ratio[(yb * AtlasWidth + xb) * 3 + k] * tx;
+                        int i = (y * Width + x) * 3 + k;
+                        result[c][i] = _colours[c][i] * (top * (1 - ty) + bottom * ty);
+                    }
+                }
+            }
+        }
+
+        return new ColourTable(result);
     }
 
     /// <summary>A picture of every class's colour round the world, for checking and for modders.</summary>

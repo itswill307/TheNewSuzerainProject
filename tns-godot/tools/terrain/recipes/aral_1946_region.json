@@ -1,0 +1,70 @@
+{
+  "regions": [
+    {
+      "name": "Aral basin and surrounding desert steppe",
+      "bounds": [54.1, 42.0, 66.0, 48.8], "featherDegrees": 1.1,
+      "colours": {
+        "bare": "#ad9a7b", "grass": "#988b6a", "shrub": "#84765a",
+        "crop": "#838955", "wetland": "#687d60", "tree": "#56694e", "built": "#a09a89"
+      }
+    },
+    {
+      "name": "Eastern Ustyurt stony plateau",
+      "bounds": [54.6, 43.0, 58.85, 47.35], "featherDegrees": 0.7,
+      "colours": {
+        "bare": "#ab997d", "grass": "#958568", "shrub": "#86765c"
+      }
+    },
+    {
+      "name": "Aral Karakum and northeast shore",
+      "bounds": [60.45, 45.3, 65.4, 48.45], "featherDegrees": 0.75,
+      "colours": {
+        "bare": "#b39b76", "grass": "#998863", "shrub": "#877551"
+      }
+    },
+    {
+      "name": "Lower Amu Darya alluvial plain",
+      "bounds": [57.9, 42.1, 61.5, 44.65], "featherDegrees": 0.6,
+      "colours": {
+        "bare": "#ae9e7f", "grass": "#887c57", "shrub": "#7b7252",
+        "crop": "#848a52", "wetland": "#61775d", "tree": "#52664b"
+      }
+    }
+  ],
+  "detailAreas": [
+    {
+      "name": "Eastern Ustyurt limestone and western Aral shore",
+      "bounds": [55.0, 43.5, 59.05, 47.1], "level": 8, "featherKm": 30, "strength": 1.1,
+      "referenceMaterials": ["Eastern Ustyurt limestone and gypsum", "Western Aral escarpment"],
+      "referenceExclusions": [
+        {
+          "name": "Approximate Kungrad–Beyneu railway corridor, opened in 1972",
+          "path": [[55.22,45.32],[55.95,44.89],[56.65,44.48],[57.2,44.10],[57.51,43.88],[58.08,43.57],[58.84,43.01]],
+          "radiusKm": 7.0, "featherKm": 5.0
+        }
+      ]
+    },
+    {
+      "name": "Aral Karakum natural dunes north of the Syr Darya",
+      "bounds": [60.75, 45.65, 65.0, 48.25], "level": 8, "featherKm": 26, "strength": 1.15,
+      "referenceMaterials": ["Aral Karakum sand ridges"]
+    }
+  ],
+  "groundMaterials": [
+    {
+      "name": "Eastern Ustyurt limestone and gypsum",
+      "material": "rock", "colour": "#baaa8e", "featherKm": 39,
+      "outline": [[54.85,43.65],[55.9,43.57],[56.86,43.57],[57.5,43.62],[57.93,43.74],[58.1,44.16],[58.07,44.51],[58.11,44.86],[58.29,45.12],[58.34,45.46],[58.52,45.83],[58.49,46.27],[58.33,46.6],[57.57,46.86],[56.68,46.86],[55.68,46.72],[54.91,46.37]]
+    },
+    {
+      "name": "Western Aral escarpment",
+      "material": "rock", "colour": "#9f8a70", "featherKm": 16,
+      "outline": [[57.5,43.68],[58.0,43.69],[58.35,44.04],[58.41,44.56],[58.49,45.12],[58.65,45.49],[58.78,45.93],[58.75,46.38],[58.51,46.5],[58.26,46.24],[58.15,45.78],[58.04,45.31],[57.86,44.87],[57.74,44.29]]
+    },
+    {
+      "name": "Aral Karakum sand ridges",
+      "material": "sand", "colour": "#c2a77f", "featherKm": 35,
+      "outline": [[61.13,46.1],[61.43,45.94],[61.9,45.86],[62.39,45.92],[62.94,46.12],[63.5,46.3],[64.1,46.43],[64.61,46.74],[64.67,47.13],[64.26,47.6],[63.64,47.91],[62.93,47.86],[62.47,47.61],[62.17,47.21],[61.8,47.03],[61.41,46.9],[61.14,46.58]]
+    }
+  ]
+}

@@ -1,0 +1,119 @@
+{
+  "worldLevel": 5,
+  "regionalLevel": 7,
+  "colours": {
+    "tree": "#465c40", "shrub": "#827c58", "grass": "#939261", "crop": "#a39a69",
+    "built": "#9e9386", "bare": "#b59977", "snow": "#e1e5e6", "water": "#416379",
+    "wetland": "#657b62", "mangrove": "#496b56", "moss": "#888565"
+  },
+  "regions": [
+    {
+      "name": "Pará and the lower Amazon",
+      "bounds": [-59, -12, -44, 3], "featherDegrees": 2.5,
+      "colours": {
+        "tree": "#34563d", "wetland": "#586e4f", "grass": "#8c9667",
+        "shrub": "#71805a", "crop": "#9a945f", "bare": "#b19570", "mangrove": "#405f4a"
+      }
+    },
+    {
+      "name": "Nile Valley and Delta",
+      "bounds": [24, 20, 38, 34], "featherDegrees": 2,
+      "colours": {
+        "bare": "#c2a782", "crop": "#72834b", "built": "#ad9c86",
+        "wetland": "#4e705b", "grass": "#979767", "shrub": "#9b946c", "tree": "#596d48"
+      }
+    },
+    {
+      "name": "Central Namib coast and escarpment",
+      "bounds": [13.4, -26.9, 18.8, -22.4], "featherDegrees": 0.75,
+      "colours": {
+        "bare": "#ad9474", "grass": "#a39474", "shrub": "#90795c", "tree": "#5a6749"
+      }
+    }
+  ],
+  "detailAreas": [
+    {
+      "name": "Desert west of the Nile Delta",
+      "bounds": [27.9, 28.5, 31.4, 31.6], "level": 8, "featherKm": 28, "strength": 1.45,
+      "referenceMaterials": ["West Nile Delta dune field and Wadi El Natrun", "South Qattara sand sea", "Faiyum dunes and sand sheets"]
+    },
+    {
+      "name": "North Sinai Sand Sea",
+      "bounds": [31.95, 29.8, 34.8, 31.6], "level": 8, "featherKm": 24, "strength": 1.2,
+      "referenceMaterials": ["North Sinai Sand Sea"]
+    },
+    {
+      "name": "Central Namib Sand Sea and Naukluft foothills",
+      "bounds": [13.65, -26.48, 16.95, -22.91], "level": 8, "featherKm": 20, "strength": 1.15,
+      "referenceMaterials": ["Pale coastal sands of the Namib", "Red inland dunes of the Namib", "Kuiseb gravel plains", "Naukluft and Tsondab rocky foothills", "Southern Namib escarpment"],
+      "referenceExclusions": [
+        {
+          "name": "Gobabeb research station, founded in 1962",
+          "path": [[15.0409, -23.5622]], "radiusKm": 2.0, "featherKm": 2.5
+        },
+        {
+          "name": "Modern Sesriem to Sossusvlei road and visitor facilities",
+          "path": [[15.803,-24.482],[15.735,-24.515],[15.645,-24.572],[15.570,-24.633],[15.488,-24.697],[15.375,-24.726],[15.283,-24.728]],
+          "radiusKm": 4.0, "featherKm": 3.0
+        }
+      ]
+    }
+  ],
+  "groundMaterials": [
+    {
+      "name": "Marmarica limestone plateau",
+      "material": "rock", "colour": "#ad9776", "featherKm": 45,
+      "outline": [[24.3,29.3],[25.4,29.6],[26.1,29.8],[27.2,30.2],[28.9,30.4],[29.8,30.8],[30.0,31.1],[28.8,31.2],[27.4,31.5],[25.7,31.7],[24.3,31.6]]
+    },
+    {
+      "name": "Eastern Desert limestone and gravel, including the Galala plateaus",
+      "material": "rock", "colour": "#9f8266", "featherKm": 38,
+      "outline": [[30.8,26.7],[31.6,26.6],[32.4,27.0],[33.4,27.6],[33.2,28.6],[32.7,29.2],[32.5,29.8],[32.3,30.2],[31.7,30.2],[31.1,29.7],[31.3,29.0],[30.8,28.3]]
+    },
+    {
+      "name": "South Qattara sand sea",
+      "material": "sand", "colour": "#e1bd87", "featherKm": 24,
+      "outline": [[26.9,28.2],[27.1,27.95],[27.8,28.05],[28.5,28.4],[28.8,29.0],[28.4,29.4],[27.9,29.5],[27.5,29.15],[27.1,28.9]]
+    },
+    {
+      "name": "West Nile Delta dune field and Wadi El Natrun",
+      "material": "sand", "colour": "#dec497", "featherKm": 18,
+      "outline": [[28.7,30.1],[29.25,30.15],[29.7,30.24],[30.15,30.31],[30.75,30.4],[30.68,30.71],[30.2,30.67],[29.75,30.63],[29.25,30.52],[28.75,30.42]]
+    },
+    {
+      "name": "Faiyum dunes and sand sheets",
+      "material": "sand", "colour": "#dfbd8a", "featherKm": 20,
+      "outline": [[29.55,28.65],[30.15,28.68],[30.55,28.92],[30.7,29.25],[30.5,29.64],[30.1,29.63],[29.75,29.42],[29.58,29.12]]
+    },
+    {
+      "name": "North Sinai Sand Sea",
+      "material": "sand", "colour": "#dfc496", "featherKm": 35,
+      "outline": [[32.18,30.16],[32.6,30.04],[33.2,30.12],[33.7,30.28],[34.32,30.36],[34.34,30.9],[34.08,31.24],[33.54,31.24],[32.85,31.22],[32.3,31.22]]
+    },
+    {
+      "name": "Kuiseb gravel plains",
+      "material": "rock", "colour": "#baa991", "featherKm": 18,
+      "outline": [[14.53,-23.11],[14.79,-23.04],[15.22,-22.97],[15.62,-23.02],[15.86,-23.20],[15.76,-23.46],[15.55,-23.61],[15.29,-23.65],[15.05,-23.58],[14.92,-23.48],[14.76,-23.34],[14.59,-23.23]]
+    },
+    {
+      "name": "Naukluft and Tsondab rocky foothills",
+      "material": "rock", "colour": "#987b5e", "featherKm": 28,
+      "outline": [[15.52,-23.57],[16.05,-23.39],[16.54,-23.46],[16.84,-23.80],[16.76,-24.22],[16.48,-24.43],[16.00,-24.52],[15.75,-24.30],[15.45,-24.16],[15.5,-23.90]]
+    },
+    {
+      "name": "Southern Namib escarpment",
+      "material": "rock", "colour": "#9c7960", "featherKm": 34,
+      "outline": [[15.84,-24.35],[16.16,-24.42],[16.47,-24.57],[16.67,-24.80],[16.60,-25.11],[16.47,-25.37],[16.28,-25.55],[16.30,-25.77],[16.51,-26.04],[16.44,-26.27],[16.11,-26.34],[15.92,-26.10],[15.87,-25.78],[15.75,-25.55],[15.68,-25.27],[15.75,-25.01],[15.77,-24.72]]
+    },
+    {
+      "name": "Pale coastal sands of the Namib",
+      "material": "sand", "colour": "#c2a87c", "featherKm": 24,
+      "outline": [[13.90,-23.16],[14.47,-23.09],[14.58,-23.19],[14.76,-23.33],[14.92,-23.46],[15.05,-23.56],[15.23,-23.64],[15.37,-23.63],[15.53,-23.85],[15.57,-24.07],[15.76,-24.30],[15.62,-24.55],[15.69,-24.63],[15.88,-24.79],[15.86,-25.05],[15.91,-25.30],[16.06,-25.54],[16.12,-25.82],[15.84,-26.12],[15.47,-26.24],[14.90,-26.29],[14.39,-26.01],[14.08,-25.55],[13.83,-24.85],[13.80,-24.13]]
+    },
+    {
+      "name": "Red inland dunes of the Namib",
+      "material": "sand", "colour": "#c18452", "featherKm": 34,
+      "outline": [[14.67,-23.45],[14.88,-23.52],[15.05,-23.57],[15.26,-23.69],[15.40,-23.81],[15.45,-24.04],[15.67,-24.24],[15.55,-24.39],[15.49,-24.56],[15.55,-24.68],[15.79,-24.84],[15.76,-25.08],[15.82,-25.31],[15.97,-25.51],[15.91,-25.75],[15.63,-25.90],[15.27,-25.82],[15.12,-25.64],[15.01,-25.40],[14.95,-25.12],[14.91,-24.85],[14.79,-24.58],[14.71,-24.28],[14.59,-23.95],[14.58,-23.69]]
+    }
+  ]
+}

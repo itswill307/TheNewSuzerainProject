@@ -17,7 +17,7 @@
 #   powershell -ExecutionPolicy Bypass -File make_pack_release.ps1 -Tag terrain-2026-11-24b
 param(
     [string]$Data = "$PSScriptRoot/../../data/base",
-    [string]$Work = "$PSScriptRoot/../../../terrain-sources/pack_release",
+    [string]$Work = "$PSScriptRoot/../../../terrain-bakes/pack_release",
     [string]$Tag = ("terrain-" + (Get-Date -Format 'yyyy-MM-dd')),
     [string[]]$Packs = @('terrain', 'cover', 'water', 'surface', 'detail'),
     [switch]$ZipOnly,

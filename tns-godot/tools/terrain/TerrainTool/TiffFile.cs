@@ -1,9 +1,11 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Threading;
 
 namespace Tns.Tools.Terrain;
 
@@ -15,6 +17,10 @@ namespace Tns.Tools.Terrain;
 ///
 /// For anything else (ZSTD, JPEG, odd layouts), convert the file first:
 ///   gdal_translate -co COMPRESS=DEFLATE input.tif output.tif
+///
+/// Files are opened when first read and closed again once more than MaxOpen are open, the
+/// longest open first: a whole-world bake reads some 55,000 files, and keeping them all open
+/// ran Windows out of system resources.
 /// </summary>
 public sealed class TiffFile : IDisposable
 {
@@ -43,8 +49,13 @@ public sealed class TiffFile : IDisposable
     public bool HasGeoreference => !double.IsNaN(OriginX) && !double.IsNaN(PixelSizeX);
     public double? NoData { get; private set; }
 
-    private readonly FileStream _stream;
+    // Open only while in use (see ReadAt); _disposed stops a closed file from opening again.
+    private FileStream _stream;
+    private bool _disposed;
     private readonly object _streamLock = new();
+    private const int MaxOpen = 1024;
+    private static readonly ConcurrentQueue<TiffFile> OpenFiles = new();
+    private static int _openCount;
     private bool _bigEndian;
     private bool _bigTiff;
     private long[] _blockOffsets = Array.Empty<long>();
@@ -54,7 +65,7 @@ public sealed class TiffFile : IDisposable
     private TiffFile(string path)
     {
         FilePath = path;
-        _stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.RandomAccess);
+        if (!File.Exists(path)) throw new FileNotFoundException($"No file {path}.", path);
     }
 
     public static TiffFile Open(string path)
@@ -72,7 +83,43 @@ public sealed class TiffFile : IDisposable
         }
     }
 
-    public void Dispose() => _stream.Dispose();
+    public void Dispose()
+    {
+        lock (_streamLock)
+        {
+            _disposed = true;
+            Close();
+        }
+    }
+
+    // Call holding _streamLock.
+    private void Close()
+    {
+        if (_stream == null) return;
+        _stream.Dispose();
+        _stream = null;
+        Interlocked.Decrement(ref _openCount);
+    }
+
+    /// <summary>
+    /// Closes the longest-open files while more than MaxOpen are open. A file being read just now
+    /// is passed over (TryEnter, so two threads never wait on each other's files) and goes back in
+    /// the queue.
+    /// </summary>
+    private static void TrimOpen()
+    {
+        for (int tries = 0; Volatile.Read(ref _openCount) > MaxOpen && tries < 64 && OpenFiles.TryDequeue(out TiffFile file); tries++)
+        {
+            if (!Monitor.TryEnter(file._streamLock))
+            {
+                OpenFiles.Enqueue(file);
+                continue;
+            }
+
+            try { file.Close(); }
+            finally { Monitor.Exit(file._streamLock); }
+        }
+    }
 
     public string Describe()
     {
@@ -429,18 +476,123 @@ public sealed class TiffFile : IDisposable
         foreach (ushort key in geoKeys) writer.Write(key);
     }
 
+    /// <summary>
+    /// Writes a single-band 8-bit GeoTIFF in plain latitude/longitude, in Deflate-compressed strips,
+    /// like the WorldCover files. Row 0 of pixels is the north edge.
+    /// </summary>
+    public static void WriteByteGeoTiff(
+        string path, int width, int height, byte[] pixels, double west, double north, double pixelSizeDeg, int rowsPerStrip = 64)
+    {
+        int strips = (height + rowsPerStrip - 1) / rowsPerStrip;
+        var compressed = new byte[strips][];
+        for (int s = 0; s < strips; s++)
+        {
+            int rows = Math.Min(rowsPerStrip, height - s * rowsPerStrip);
+            using var memory = new MemoryStream();
+            using (var zlib = new ZLibStream(memory, CompressionLevel.Optimal, leaveOpen: true))
+            {
+                zlib.Write(pixels, s * rowsPerStrip * width, rows * width);
+            }
+
+            compressed[s] = memory.ToArray();
+        }
+
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write);
+        using var writer = new BinaryWriter(stream);
+        writer.Write((byte)'I');
+        writer.Write((byte)'I');
+        writer.Write((ushort)42);
+        writer.Write(0u); // directory offset, filled in below
+
+        var offsets = new uint[strips];
+        for (int s = 0; s < strips; s++)
+        {
+            offsets[s] = (uint)stream.Position;
+            writer.Write(compressed[s]);
+        }
+
+        if (stream.Position % 2 == 1) writer.Write((byte)0);
+        uint directoryOffset = (uint)stream.Position;
+
+        ushort[] geoKeys = { 1, 1, 0, 3, 1024, 0, 1, 2, 1025, 0, 1, 1, 2048, 0, 1, 4326 };
+        const int entryCount = 13;
+        uint extra = directoryOffset + 2 + entryCount * 12 + 4;
+        bool inline = strips == 1;
+        uint offsetsAt = extra;
+        uint countsAt = inline ? extra : offsetsAt + (uint)strips * 4;
+        uint scaleOffset = inline ? extra : countsAt + (uint)strips * 4;
+        uint tiepointOffset = scaleOffset + 3 * 8;
+        uint geoKeyOffset = tiepointOffset + 6 * 8;
+
+        writer.Write((ushort)entryCount);
+        void Entry(ushort tag, ushort type, uint count, uint value)
+        {
+            writer.Write(tag);
+            writer.Write(type);
+            writer.Write(count);
+            writer.Write(value);
+        }
+
+        Entry(256, 4, 1, (uint)width);
+        Entry(257, 4, 1, (uint)height);
+        Entry(258, 3, 1, 8);
+        Entry(259, 3, 1, 8);
+        Entry(262, 3, 1, 1);
+        Entry(273, 4, (uint)strips, inline ? offsets[0] : offsetsAt);
+        Entry(277, 3, 1, 1);
+        Entry(278, 4, 1, (uint)rowsPerStrip);
+        Entry(279, 4, (uint)strips, inline ? (uint)compressed[0].Length : countsAt);
+        Entry(339, 3, 1, 1);
+        Entry(33550, 12, 3, scaleOffset);
+        Entry(33922, 12, 6, tiepointOffset);
+        Entry(34735, 3, (uint)geoKeys.Length, geoKeyOffset);
+        writer.Write(0u);
+
+        if (!inline)
+        {
+            foreach (uint offset in offsets) writer.Write(offset);
+            foreach (byte[] strip in compressed) writer.Write((uint)strip.Length);
+        }
+
+        writer.Write(pixelSizeDeg);
+        writer.Write(pixelSizeDeg);
+        writer.Write(0.0);
+        writer.Write(0.0);
+        writer.Write(0.0);
+        writer.Write(0.0);
+        writer.Write(west);
+        writer.Write(north);
+        writer.Write(0.0);
+        foreach (ushort key in geoKeys) writer.Write(key);
+
+        stream.Position = 4;
+        writer.Write(directoryOffset);
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Low-level helpers
 
     private byte[] ReadAt(long offset, int count)
     {
         var buffer = new byte[count];
+        bool opened = false;
         lock (_streamLock)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_stream == null)
+            {
+                // A small buffer: reads are whole blocks, and thousands of files can be open.
+                _stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 12, FileOptions.RandomAccess);
+                Interlocked.Increment(ref _openCount);
+                OpenFiles.Enqueue(this);
+                opened = true;
+            }
+
             _stream.Seek(offset, SeekOrigin.Begin);
             _stream.ReadExactly(buffer);
         }
 
+        if (opened) TrimOpen();
         return buffer;
     }
 

@@ -47,11 +47,16 @@ public static class Cover
 /// such as ESA_WorldCover_10m_2021_v200_N42E009_Map.tif), read as one map of the world.
 /// Places with no file are open sea, or Antarctica, which WorldCover leaves out.
 /// </summary>
-public sealed class LandCover : IDisposable
+public sealed class LandCover : IDisposable, ICoverReader
 {
-    private const int FileSpanDeg = 3;
+    /// <summary>Degrees along each side of a file.</summary>
+    public const int FileSpanDeg = 3;
+
+    /// <summary>The code WorldCover uses for each kind of ground, in the order of Cover (Cover.Tree first).</summary>
+    public static readonly byte[] CodeOf = { 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100 };
 
     private readonly Dictionary<(int Column, int Row), string> _paths = new();
+    private readonly HashSet<(int Column, int Row)> _edited = new();
     private readonly Dictionary<(int Column, int Row), TiffFile> _open = new();
     private readonly Dictionary<(TiffFile, int), LinkedListNode<(TiffFile File, int Block, byte[] Pixels)>> _blocks = new();
     private readonly LinkedList<(TiffFile File, int Block, byte[] Pixels)> _order = new();
@@ -86,9 +91,34 @@ public sealed class LandCover : IDisposable
         return slots;
     }
 
-    public LandCover(string folder, long cacheBytes)
+    /// <param name="edits">
+    /// A folder of edited copies of some of the files (made by "terrain era"), each used in place
+    /// of the file for the same square in <paramref name="folder"/>.
+    /// </param>
+    public LandCover(string folder, long cacheBytes, string edits = null)
     {
         Name = Path.GetFileName(folder.TrimEnd('/', '\\'));
+        foreach (var (key, path) in Scan(folder)) _paths[key] = path;
+        if (_paths.Count == 0) throw new InvalidDataException($"No WorldCover files (*_N00E000_*.tif) in {folder}.");
+        if (edits != null && Directory.Exists(edits))
+        {
+            foreach (var (key, path) in Scan(edits))
+            {
+                _paths[key] = path;
+                _edited.Add(key);
+            }
+
+            if (_edited.Count > 0) Name += " + " + Path.GetFileName(edits.TrimEnd('/', '\\'));
+        }
+
+        using TiffFile first = TiffFile.Open(_paths.Values.First());
+        PixelsPerDegree = (int)Math.Round(first.Width / (double)FileSpanDeg);
+        _budgetBytes = cacheBytes;
+    }
+
+    /// <summary>The WorldCover files in a folder, each with its column (from 180 W) and row (from 90 S) of 3 degree squares.</summary>
+    public static IEnumerable<((int Column, int Row) Key, string Path)> Scan(string folder)
+    {
         var pattern = new Regex(@"_([NS])(\d{2})([EW])(\d{3})_", RegexOptions.IgnoreCase);
         foreach (string path in Directory.EnumerateFiles(folder, "*.tif"))
         {
@@ -97,14 +127,15 @@ public sealed class LandCover : IDisposable
             if (!match.Success) continue;
             int south = int.Parse(match.Groups[2].Value) * (match.Groups[1].Value.ToUpperInvariant() == "S" ? -1 : 1);
             int west = int.Parse(match.Groups[4].Value) * (match.Groups[3].Value.ToUpperInvariant() == "W" ? -1 : 1);
-            _paths[((west + 180) / FileSpanDeg, (south + 90) / FileSpanDeg)] = path;
+            yield return (((west + 180) / FileSpanDeg, (south + 90) / FileSpanDeg), path);
         }
-
-        if (_paths.Count == 0) throw new InvalidDataException($"No WorldCover files (*_N00E000_*.tif) in {folder}.");
-        using TiffFile first = TiffFile.Open(_paths.Values.First());
-        PixelsPerDegree = (int)Math.Round(first.Width / (double)FileSpanDeg);
-        _budgetBytes = cacheBytes;
     }
+
+    /// <summary>True if some files were replaced by edited copies.</summary>
+    public bool HasEdits => _edited.Count > 0;
+
+    /// <summary>The file name for the square in this column (counted from 180 W) and row (from 90 S), or null.</summary>
+    public string FileNameOf(int column, int row) => _paths.TryGetValue((column, row), out string path) ? Path.GetFileName(path) : null;
 
     public void Dispose()
     {
@@ -116,7 +147,13 @@ public sealed class LandCover : IDisposable
     }
 
     /// <summary>True if any file touches this box (degrees).</summary>
-    public bool Covers(double west, double south, double east, double north)
+    public bool Covers(double west, double south, double east, double north) => Touches(_paths.Keys, west, south, east, north);
+
+    /// <summary>True if any edited file touches this box (degrees).</summary>
+    public bool TouchesEdits(double west, double south, double east, double north) =>
+        _edited.Count > 0 && Touches(_edited, west, south, east, north);
+
+    private static bool Touches(ICollection<(int Column, int Row)> keys, double west, double south, double east, double north)
     {
         int c0 = (int)Math.Floor((west + 180.0) / FileSpanDeg), c1 = (int)Math.Floor((east + 180.0 - 1e-9) / FileSpanDeg);
         int r0 = (int)Math.Floor((south + 90.0) / FileSpanDeg), r1 = (int)Math.Floor((north + 90.0 - 1e-9) / FileSpanDeg);
@@ -124,7 +161,7 @@ public sealed class LandCover : IDisposable
         {
             for (int c = c0; c <= c1; c++)
             {
-                if (_paths.ContainsKey((((c % 120) + 120) % 120, r))) return true;
+                if (keys.Contains((((c % 120) + 120) % 120, r))) return true;
             }
         }
 
@@ -138,27 +175,56 @@ public sealed class LandCover : IDisposable
     /// </summary>
     public void Read(long x0, long y0, int width, int height, byte[] classes)
     {
+        using var _profile = Profile.Time("land cover: read");
         int fileSize = PixelsPerDegree * FileSpanDeg;
-        long worldWidth = 360L * PixelsPerDegree;
+        long worldWidth = 360L * PixelsPerDegree, worldHeight = 180L * PixelsPerDegree;
         Array.Fill(classes, Cover.Unknown, 0, width * height);
+        long top = Math.Max(y0, 0), bottom = Math.Min(y0 + height, worldHeight);
+        if (top >= bottom) return;
 
-        for (int y = 0; y < height; y++)
+        // File by file and block by block, each block fetched once for all the rows it holds: row
+        // by row, every row took the shared locks of the file and block caches again, and with a
+        // dozen threads reading windows of millions of pixels they mostly waited on each other.
+        int x = 0;
+        while (x < width)
         {
-            long worldY = y0 + y;
-            if (worldY < 0 || worldY >= 180L * PixelsPerDegree) continue;
-            int fileRow = (int)((180L * PixelsPerDegree - 1 - worldY) / fileSize);
-            int inFileY = (int)(worldY - (180L * PixelsPerDegree - (fileRow + 1L) * fileSize));
-
-            int x = 0;
-            while (x < width)
+            long worldX = ((x0 + x) % worldWidth + worldWidth) % worldWidth;
+            int fileColumn = (int)(worldX / fileSize);
+            int inFileX = (int)(worldX - (long)fileColumn * fileSize);
+            int run = Math.Min(width - x, fileSize - inFileX);
+            for (long y = top; y < bottom;)
             {
-                long worldX = ((x0 + x) % worldWidth + worldWidth) % worldWidth;
-                int fileColumn = (int)(worldX / fileSize);
-                int inFileX = (int)(worldX - (long)fileColumn * fileSize);
-                int run = Math.Min(width - x, fileSize - inFileX);
+                int fileRow = (int)((worldHeight - 1 - y) / fileSize);
+                long fileTop = worldHeight - (fileRow + 1L) * fileSize;
+                long end = Math.Min(bottom, fileTop + fileSize);
                 TiffFile file = Open(fileColumn, fileRow);
-                if (file != null) CopyRow(file, inFileX, inFileY, run, classes, y * width + x);
-                x += run;
+                if (file != null) CopyRect(file, inFileX, (int)(y - fileTop), run, (int)(end - y), classes, (int)(y - y0) * width + x, width);
+                y = end;
+            }
+
+            x += run;
+        }
+    }
+
+    /// <summary>A rectangle of a file into the destination, starting at <paramref name="at"/>, rows <paramref name="stride"/> apart.</summary>
+    private void CopyRect(TiffFile file, int fx, int fy, int w, int h, byte[] destination, int at, int stride)
+    {
+        int firstBlockRow = fy / file.BlockHeight, lastBlockRow = (fy + h - 1) / file.BlockHeight;
+        int firstBlockColumn = fx / file.BlockWidth, lastBlockColumn = (fx + w - 1) / file.BlockWidth;
+        for (int blockRow = firstBlockRow; blockRow <= lastBlockRow; blockRow++)
+        {
+            int rowStart = Math.Max(fy, blockRow * file.BlockHeight), rowEnd = Math.Min(fy + h, (blockRow + 1) * file.BlockHeight);
+            for (int blockColumn = firstBlockColumn; blockColumn <= lastBlockColumn; blockColumn++)
+            {
+                byte[] block = Block(file, blockRow * file.BlocksAcross + blockColumn);
+                int colStart = Math.Max(fx, blockColumn * file.BlockWidth), colEnd = Math.Min(fx + w, (blockColumn + 1) * file.BlockWidth);
+                int run = colEnd - colStart;
+                for (int row = rowStart; row < rowEnd; row++)
+                {
+                    int from = (row - blockRow * file.BlockHeight) * file.BlockWidth + (colStart - blockColumn * file.BlockWidth);
+                    int to = at + (row - fy) * stride + (colStart - fx);
+                    for (int i = 0; i < run; i++) destination[to + i] = SlotOf[block[from + i]];
+                }
             }
         }
     }

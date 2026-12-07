@@ -52,10 +52,21 @@
     },
     // Copernicus 90 m: the 2,000 steepest squares (terrain rugged), plus the 632 squares of dunes and
     // rock with the most hidden relief (lists/relief_squares.txt). Remove this source for a
-    // coarse-only bake, for example when generating a fresh square list.
+    // coarse-only bake, for example when generating a fresh square list. Within 10 km of the edge
+    // of its squares it fades into ETOPO, so its sharper detail doesn't stop along a straight line.
     {
       "path": "../../../../terrain-sources/copernicus_glo90",
-      "maxLevel": 9
+      "maxLevel": 9,
+      "featherKm": 10
+    },
+    // On top: the ground heights of 1946 (terrain era recipes/era_1946.json): drained reservoirs
+    // carved back into valleys down to their old rivers, where a cell is mostly old reservoir.
+    // No data anywhere else, so everything else comes from the sources above.
+    {
+      "path": "../../../../terrain-derived/valley_heights_1946",
+      // As fine as ETOPO, which it is made from: deeper would make the bake go a level deeper over
+      // the whole box round each valley, and redraw the mountains there slightly differently.
+      "maxLevel": 7
     }
   ]
 }

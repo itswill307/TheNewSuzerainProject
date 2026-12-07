@@ -51,6 +51,13 @@ public partial class TerrainRenderer : Node3D
     [Export] public int ColourLayers = 1056;
     [Export] public int WaterLayers = 1024;
     [Export] public int DetailLayers = 928;
+    /// <summary>Use the artist-coloured 1946 pack. Also selectable with -- --authored-surface.</summary>
+    [Export] public bool AuthoredSurface;
+    private string _authoredFolder;
+
+    /// <summary>The four-pack map's colour pack folder (ColourPackTile): distant colour and pattern in one pack.</summary>
+    private const string ColourPackFolder = "colour";
+    private string _surfaceFolder;
     /// <summary>
     /// Most tiles of each kind sent to the graphics card in one frame, and the time all kinds
     /// together may spend on it each frame (UploadBudgetMs). The time budget keeps a burst of
@@ -172,6 +179,8 @@ public partial class TerrainRenderer : Node3D
     private readonly Stack<TileId> _stack = new();
     private readonly Vector4[] _windows = new Vector4[5];
     private Texture2DArray _coverColours;
+    private ImageTexture _authoredMaterials;
+    private CanvasLayer _missingPacksLayer;
     private long _frame;
     private int _deepestAvailable;
 
@@ -181,34 +190,49 @@ public partial class TerrainRenderer : Node3D
     public void Setup(MapView view)
     {
         _view = view;
+        string[] args = OS.GetCmdlineUserArgs();
+        _authoredFolder = args.Contains("--authored-surface-first-pass") ? "surface-authored-first-pass"
+            : args.Contains("--authored-surface-materials") ? "surface-authored-materials" : "surface-authored";
+        bool satelliteSurface = args.Contains("--satellite-surface");
+        _baseAuthoredSurface = !satelliteSurface &&
+            (AuthoredSurface || _authoredFolder != "surface-authored" || args.Contains("--authored-surface"));
+        _mapCycle = ComparisonMaps(args, satelliteSurface || _baseAuthoredSurface);
+        string surfaceFolder = _baseAuthoredSurface ? _authoredFolder : "surface";
         Heights = AddLayer("heights", "terrain", HeightTile.FileExtension, HeightLayers, Image.Format.R16,
             TerrainTileFormats.DecodeHeights, TerrainTileFormats.BlankHeights, "height_window", "height_tiles");
         Cover = AddLayer("cover", "cover", SurfaceTile.CoverExtension, CoverLayers, Image.Format.R8,
             TerrainTileFormats.DecodeCover, TerrainTileFormats.BlankWater, "cover_window", "cover_tiles");
         Cover.Optional = true;
-        Colour = AddLayer("colour", "surface", SurfaceTile.ColourExtension, ColourLayers, Image.Format.Rgba8,
-            TerrainTileFormats.DecodeColour, TerrainTileFormats.BlankColour, "colour_window", "colour_tiles");
         Water = AddLayer("water", "water", SurfaceTile.WaterExtension, WaterLayers, Image.Format.R8,
             TerrainTileFormats.DecodeWater, TerrainTileFormats.BlankWater, "water_window", "water_tiles");
-        Detail = AddLayer("detail", "detail", SurfaceTile.DetailExtension, DetailLayers, Image.Format.Rgba8,
-            TerrainTileFormats.DecodeDetail, TerrainTileFormats.BlankDetail, "detail_window", "detail_tiles");
-        HasSurface = Colour.Packs.TileCount > 0 && Water.Packs.TileCount > 0;
-        _coverColours = LoadCoverColours();
-        if (_coverColours != null) Material.SetShaderParameter("cover_colours", _coverColours);
-        else Cover.Disabled = true;
+        // The four-pack map: one colour pack (ColourPackTile) holding the distant colour and the
+        // pattern, with the measured colour of each kind beside it. Used when the data has one.
+        // The base map alone decides which kind it is: a mod's colour pack tiles never switch a
+        // five-pack base over. Each half has its own tile tree (colour.idx, pattern.idx).
+        Layer colour, detail;
+        if (!_baseAuthoredSurface && BaseHasPack(ColourPackFolder, ColourPackTile.Extension))
+        {
+            surfaceFolder = ColourPackFolder;
+            colour = CreateColourLayer(FindPacks(ColourPackFolder, ColourPackTile.Extension, "colour",
+                ColourPackTile.ColourIndex, ColourPackTile.HasColour), decode: TerrainTileFormats.DecodePackColour);
+            detail = CreateDetailLayer(FindPacks(ColourPackFolder, ColourPackTile.Extension, "pattern",
+                ColourPackTile.PatternIndex, ColourPackTile.HasPattern), TerrainTileFormats.DecodePackPattern);
+        }
+        else
+        {
+            colour = CreateColourLayer(FindPacks(surfaceFolder, SurfaceTile.ColourExtension, "colour"));
+            detail = _baseAuthoredSurface ? null : CreateDetailLayer(FindPacks("detail", SurfaceTile.DetailExtension, "detail"));
+        }
+
+        var (atlas, materials) = LoadCoverColours(_baseAuthoredSurface, surfaceFolder == ColourPackFolder ? colour.Packs : null, colour.Packs);
+        SetSurface(surfaceFolder, colour, detail, atlas, materials);
         LoadGroundTextures();
-        _deepestAvailable = _layers.Max(l => l.Packs.MaxLevel);
 
         _grid = MapMeshBuilder.BuildTileGrid(GridQuads);
         _detailGrid = MapMeshBuilder.BuildTileGrid(DetailGridQuads);
         Material.SetShaderParameter("height_decode", TerrainTileFormats.HeightShaderDecode);
-        Material.SetShaderParameter("use_surface", HasSurface);
-
-        MissingPacks = _layers.Where(l => l.Packs.TileCount == 0).Select(l => l.Name).ToArray();
-        if (MissingPacks.Count > 0) ShowMissingPacks();
-
         // -- --pinned-level=N overrides the setting, to compare (-1 keeps nothing loaded for good).
-        foreach (string arg in OS.GetCmdlineUserArgs())
+        foreach (string arg in args)
         {
             if (arg.StartsWith("--pinned-level=") && int.TryParse(arg["--pinned-level=".Length..], out int level)) PinnedLevel = level;
         }
@@ -218,12 +242,415 @@ public partial class TerrainRenderer : Node3D
         GD.Print($"Terrain: {pinned} coarse tiles (levels 0-{PinnedLevel}) loaded for good in {timer.ElapsedMilliseconds} ms.");
     }
 
+    /// <summary>The folder name of the map on screen (base, other or its earlier copy).</summary>
+    public string MapName => Path.GetFileName((_groundFolder ?? BaseFolder).TrimEnd('/', '\\'));
+
+    public string SurfaceName => _surfaceFolder switch
+    {
+        "surface-authored-first-pass" => "Authored terrain (first pass)",
+        "surface-authored-materials" => "Authored terrain (materials pass)",
+        "surface-authored" => "Authored terrain (four packs)",
+        ColourPackFolder => "Measured colour (four packs)",
+        _ => "Satellite terrain (five packs)",
+    };
+
+    private static (string Folder, string Name)[] ComparisonMaps(string[] args, bool preferSatellite)
+    {
+        string data = Path.Combine(GameRoot, "data");
+        string baseOverride = args.LastOrDefault(arg => arg.StartsWith("--data-base="))?["--data-base=".Length..];
+        var baseMap = (baseOverride ?? Path.Combine(data, "base"), "The base map");
+        string other = args.LastOrDefault(arg => arg.StartsWith("--other-map="))?["--other-map=".Length..];
+        string global = Path.Combine(data, "sentinel2_global_level8");
+        string selective = Path.Combine(data, "sentinel2_selective_level8");
+        if (other == null && baseOverride == null && File.Exists(Path.Combine(selective, ColourPackFolder, ColourPackTile.PatternIndex)))
+        {
+            var selected = (selective, "Sentinel-2, selective level 8");
+            if (Directory.Exists(global))
+            {
+                var full = (global, "Sentinel-2, global level 8");
+                return preferSatellite ? [baseMap, full, selected] : [selected, baseMap, full];
+            }
+            return preferSatellite ? [baseMap, selected] : [selected, baseMap];
+        }
+
+        if (other == null)
+        {
+            string installed = Path.Combine(data, "modern_timeless");
+            string archived = Path.GetFullPath(Path.Combine(GameRoot, "..", "terrain-bakes", "modern_timeless"));
+            other = Directory.Exists(installed) ? installed : archived;
+        }
+        return [baseMap, (other, $"The other map ({Path.GetFileName(other.TrimEnd('/', '\\'))})")];
+    }
+
+    private (string Folder, string Name)[] _mapCycle;
+    private bool _baseAuthoredSurface;
+    internal int MapCycleLength => _mapCycle.Length;
+    internal int MapCycleIndex { get; private set; }
+
+    /// <summary>True while an M-key comparison map is shown.</summary>
+    public bool OnOtherMap => MapCycleIndex != 0;
+
+    /// <summary>True while the B key's earlier copy of the shown map is shown.</summary>
+    public bool OnBefore { get; private set; }
+
+    /// <summary>The folder the shown ground (colour, land cover, water) comes from.</summary>
+    private string _groundFolder;
+
+    /// <summary>The name of the folder beside a map that holds its earlier copy (B key).</summary>
+    private const string BeforeSuffix = "_before";
+
+    /// <summary>
+    /// Cycle the comparison maps, keeping the camera and the
+    /// heights: colour, pattern or detail, land cover and water all come from the map switched to.
+    /// </summary>
+    public string ToggleSurface(bool backward = false)
+    {
+        int step = backward ? MapCycleLength - 1 : 1;
+        int next = (MapCycleIndex + step) % MapCycleLength;
+        var (folder, name) = _mapCycle[next];
+        return ShowMap(folder, name, next, before: false);
+    }
+
+    /// <summary>
+    /// Switch between the map on screen (base or other) and its earlier copy in the folder beside
+    /// it with "_before" added to its name, such as modern_timeless_before: the map as it was
+    /// before a change to its bake, to see what the change did (test only).
+    /// </summary>
+    public string ToggleBefore()
+    {
+        var (current, mapName) = _mapCycle[MapCycleIndex];
+        current = current.TrimEnd('/', '\\');
+        if (OnBefore) return ShowMap(current, mapName, MapCycleIndex, before: false);
+        string folder = current + BeforeSuffix;
+        if (!Directory.Exists(folder)) return $"{mapName} has no earlier copy ({Path.GetFileName(folder)}).";
+        return ShowMap(folder, $"{mapName}, before ({Path.GetFileName(folder)})", MapCycleIndex, before: true);
+    }
+
+    private string ShowMap(string folder, string name, int mapIndex, bool before)
+    {
+        bool authored = mapIndex == 0 && !before && _baseAuthoredSurface;
+        bool four;
+        string surfaceFolder;
+        TerrainPackSet colourPacks, detailPacks, coverPacks, waterPacks;
+        try
+        {
+            four = !authored && BaseHasPack(ColourPackFolder, ColourPackTile.Extension, folder);
+            surfaceFolder = four ? ColourPackFolder : authored ? _authoredFolder : "surface";
+            if (four)
+            {
+                colourPacks = FindPacks(ColourPackFolder, ColourPackTile.Extension, "colour", ColourPackTile.ColourIndex, ColourPackTile.HasColour, folder);
+                detailPacks = FindPacks(ColourPackFolder, ColourPackTile.Extension, "pattern", ColourPackTile.PatternIndex, ColourPackTile.HasPattern, folder);
+            }
+            else
+            {
+                colourPacks = FindPacks(surfaceFolder, SurfaceTile.ColourExtension, "colour", baseFolder: folder);
+                detailPacks = authored ? null : FindPacks("detail", SurfaceTile.DetailExtension, "detail", baseFolder: folder);
+            }
+
+            coverPacks = FindPacks("cover", SurfaceTile.CoverExtension, "cover", baseFolder: folder);
+            waterPacks = FindPacks("water", SurfaceTile.WaterExtension, "water", baseFolder: folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            GD.PushWarning(e.Message);
+            return $"{name} unavailable. Its terrain packs could not be read.";
+        }
+        if (colourPacks.TileCount == 0 || detailPacks?.TileCount == 0 || waterPacks.TileCount == 0)
+            return $"{name} unavailable. Install its terrain packs first.";
+
+        // Prepare the coarse tiles before replacing any live samples. Old workers can finish
+        // decoding into their retired caches, which are no longer uploaded by Refresh.
+        var colour = CreateColourLayer(colourPacks, Colour.Cache.Texture, four ? TerrainTileFormats.DecodePackColour : null);
+        var detail = detailPacks == null ? null : CreateDetailLayer(detailPacks, four ? TerrainTileFormats.DecodePackPattern : null);
+        var cover = new Layer
+        {
+            Name = "cover", Uniform = "cover_window", Optional = true,
+            Cache = new TerrainTileCache(coverPacks, CoverLayers, Image.Format.R8, TerrainTileFormats.DecodeCover,
+                TerrainTileFormats.BlankWater, TerrainTileFormats.Texels, Cover.Cache.Texture),
+        };
+        var water = new Layer
+        {
+            Name = "water", Uniform = "water_window",
+            Cache = new TerrainTileCache(waterPacks, WaterLayers, Image.Format.R8, TerrainTileFormats.DecodeWater,
+                TerrainTileFormats.BlankWater, TerrainTileFormats.Texels, Water.Cache.Texture),
+        };
+        int warmLevel = Math.Max(0, PinnedLevel);
+        var pinnedColour = colour.Cache.ReadPinned(warmLevel);
+        var pinnedDetail = detail?.Cache.ReadPinned(warmLevel);
+        var pinnedCover = cover.Cache.ReadPinned(warmLevel);
+        var pinnedWater = water.Cache.ReadPinned(warmLevel);
+        if (!HasRootTiles(pinnedColour) || (detail != null && !HasRootTiles(pinnedDetail)) || !HasRootTiles(pinnedWater))
+        {
+            detail?.Cache.Texture.Dispose();
+            return $"{name} unavailable. Its coarse terrain tiles could not be loaded.";
+        }
+
+        var (atlas, materials) = LoadCoverColours(authored, four ? colourPacks : null, colourPacks, coverPacks);
+        if (atlas == null)
+        {
+            detail?.Cache.Texture.Dispose();
+            return $"{name} unavailable. Its land-cover palette could not be loaded.";
+        }
+
+        colour.Cache.UploadPinned(pinnedColour);
+        detail?.Cache.UploadPinned(pinnedDetail);
+        cover.Cache.UploadPinned(pinnedCover);
+        water.Cache.UploadPinned(pinnedWater);
+        _layers[_layers.IndexOf(Cover)] = cover;
+        _layers[_layers.IndexOf(Water)] = water;
+        Cover = cover;
+        Water = water;
+        MapCycleIndex = mapIndex;
+        OnBefore = before;
+        _groundFolder = folder;
+        SetSurface(surfaceFolder, colour, detail, atlas, materials);
+        Refresh();
+        return $"{name}: {SurfaceName}";
+    }
+
+    private static bool HasRootTiles((TileId Id, byte[] Pixels)[] tiles) =>
+        tiles.Any(tile => tile.Id == new TileId(0, 0, 0) && tile.Pixels != null) &&
+        tiles.Any(tile => tile.Id == new TileId(0, 1, 0) && tile.Pixels != null);
+
+    private Layer CreateColourLayer(TerrainPackSet packs, Texture2DArray texture = null, Func<byte[], byte[]> decode = null) => new()
+    {
+        Name = "colour", Uniform = "colour_window",
+        Cache = new TerrainTileCache(packs, ColourLayers, Image.Format.Rgba8, decode ?? TerrainTileFormats.DecodeColour,
+            TerrainTileFormats.BlankColour, TerrainTileFormats.Texels, texture),
+    };
+
+    private Layer CreateDetailLayer(TerrainPackSet packs, Func<byte[], byte[]> decode = null) => new()
+    {
+        Name = "detail", Uniform = "detail_window",
+        Cache = new TerrainTileCache(packs, DetailLayers, Image.Format.Rgba8, decode ?? TerrainTileFormats.DecodeDetail,
+            TerrainTileFormats.BlankDetail, TerrainTileFormats.Texels),
+    };
+
+    private void SetSurface(string folder, Layer colour, Layer detail, Texture2DArray atlas, ImageTexture materials)
+    {
+        Texture2DArray retiredDetail = Detail?.Cache.Texture;
+        _layers.Remove(Colour);
+        _layers.Remove(Detail);
+        Colour = colour;
+        Detail = detail;
+        _layers.Insert(2, Colour);
+        if (Detail != null) _layers.Add(Detail);
+        _surfaceFolder = folder;
+        AuthoredSurface = folder != "surface" && folder != ColourPackFolder;
+
+        BindSurfaceTexture("colour_tiles", Colour.Cache.Texture);
+        BindSurfaceTexture("detail_tiles", Detail?.Cache.Texture ?? Colour.Cache.Texture);
+        Material.SetShaderParameter("use_satellite_detail", Detail != null);
+        BindSurfaceTexture("cover_colours", atlas);
+        BindSurfaceTexture("authored_materials", materials);
+        Material.SetShaderParameter("use_authored_materials", materials != null);
+        Material.SetShaderParameter("authored_has_confidence", materials != null && materials.HasMeta(ConfidenceMeta));
+        Cover.Disabled = atlas == null;
+        retiredDetail?.Dispose();
+        _coverColours?.Dispose();
+        _authoredMaterials?.Dispose();
+        _coverColours = atlas;
+        _authoredMaterials = materials;
+
+        HasSurface = Colour.Packs.TileCount > 0 && Water.Packs.TileCount > 0;
+        Material.SetShaderParameter("use_surface", HasSurface);
+        _deepestAvailable = _layers.Max(l => l.Packs.MaxLevel);
+        MissingPacks = _layers.Where(l => l.Packs.TileCount == 0).Select(l => l.Name).ToArray();
+        _missingPacksLayer?.QueueFree();
+        _missingPacksLayer = null;
+        if (MissingPacks.Count > 0) ShowMissingPacks();
+        LoadSeasons();
+    }
+
+    /// <summary>
+    /// A test of seasonal colour and snow, from terrain seasons' and terrain snow's maps in the colour
+    /// pack's seasons and snow folders. [ and ] step through the months (MapInput);
+    /// -- --season=7 starts in July, --season=1,4,0.5 halfway from January to April;
+    /// --seasons=&lt;folder&gt; reads another folder beside seasons, --season-place uses the
+    /// place-by-place change (place_MM.png) at every zoom instead of each kind's, --no-snow leaves
+    /// the snow out. Month 0 is the timeless map.
+    /// </summary>
+    public int SeasonMonth => _seasonA;
+
+    public string SeasonName => _seasonA == 0 ? "Timeless (no season)"
+        : !_seasonShown ? System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(_seasonA) + " (not on this map)"
+        : System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(_seasonA)
+          + (_seasonB != _seasonA ? $" to {System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(_seasonB)} at {_seasonBlend:0.00}" : "")
+          + (_seasonSnow ? "" : ", no snow");
+
+    private bool _seasonArgsRead;
+    private int _seasonA, _seasonB;
+    private float _seasonBlend;
+    private bool _seasonSnow, _seasonShown;
+    private string _snowVisibilityPath;
+
+    /// <summary>Steps to the next or previous month (0, the timeless map, sits between December and January).</summary>
+    public string StepSeason(int step)
+    {
+        int month = ((_seasonA + step) % 13 + 13) % 13;
+        string problem = ApplySeason(month, month, 0f);
+        return problem ?? $"Month: {SeasonName}";
+    }
+
+    /// <summary>Shows a month (0: none) at once, for the capture tests. Returns why it could not, or null.</summary>
+    public string SeasonForTest(int month) => ApplySeason(month, month, 0f);
+
+    private void LoadSeasons()
+    {
+        if (!_seasonArgsRead)
+        {
+            _seasonArgsRead = true;
+            string spec = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--season="))?["--season=".Length..];
+            if (spec != null)
+            {
+                string[] parts = spec.Split(',');
+                _seasonA = int.Parse(parts[0]);
+                _seasonB = parts.Length > 1 ? int.Parse(parts[1]) : _seasonA;
+                _seasonBlend = parts.Length > 2 ? float.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture) : 0f;
+            }
+        }
+
+        string problem = ApplySeason(_seasonA, _seasonB, _seasonBlend);
+        if (problem != null) GD.Print($"Terrain: {problem}");
+    }
+
+    /// <summary>Shows a month (0: none). Returns why it could not, or null.</summary>
+    private string ApplySeason(int first, int second, float blend)
+    {
+        Material.SetShaderParameter("use_seasons", false);
+        Material.SetShaderParameter("use_snow", false);
+        _seasonA = first;
+        _seasonB = second;
+        _seasonBlend = blend;
+        _seasonSnow = false;
+        _seasonShown = false;
+        if (first == 0) return null;
+        if (_surfaceFolder != ColourPackFolder) return "Months need a colour-pack map (the timeless map)";
+        string[] args = OS.GetCmdlineUserArgs();
+        string name = args.FirstOrDefault(a => a.StartsWith("--seasons="))?["--seasons=".Length..] ?? "seasons";
+        string folder = Path.Combine(_groundFolder ?? BaseFolder, ColourPackFolder, name);
+        bool place = args.Contains("--season-place");
+        string KindPath(int month) => Path.Combine(folder, place ? "kind_neutral.png" : $"kind_{month:00}.png");
+        string FarPath(int month) => Path.Combine(folder, $"{(place ? "place" : "far")}_{month:00}.png");
+        if (!File.Exists(KindPath(first)) || !File.Exists(KindPath(second)) || !File.Exists(FarPath(first)) || !File.Exists(FarPath(second)))
+            return $"No maps for that month in {folder}";
+
+        Texture2DArray Kinds(string path)
+        {
+            using Image image = Image.LoadFromFile(path);
+            image.Convert(Image.Format.Rgba8);
+            int height = image.GetHeight() / 11;
+            var layers = new Godot.Collections.Array<Image>();
+            for (int k = 0; k < 11; k++) layers.Add(image.GetRegion(new Rect2I(0, k * height, image.GetWidth(), height)));
+            var texture = new Texture2DArray();
+            texture.CreateFromImages(layers);
+            return texture;
+        }
+
+        ImageTexture Picture(string path) => ImageTexture.CreateFromImage(Image.LoadFromFile(path));
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        Texture2DArray kindsA = Kinds(KindPath(first));
+        BindSurfaceTexture("season_kind_a", kindsA);
+        BindSurfaceTexture("season_kind_b", second == first ? kindsA : Kinds(KindPath(second)));
+        ImageTexture farA = Picture(FarPath(first));
+        BindSurfaceTexture("season_far_a", farA);
+        BindSurfaceTexture("season_far_b", second == first ? farA : Picture(FarPath(second)));
+        // The cell's own change over its kinds' (adjust_MM), for the kinds up close. Older bakes have none.
+        string AdjustPath(int month) => Path.Combine(folder, $"adjust_{month:00}.png");
+        bool adjust = !place && File.Exists(AdjustPath(first)) && File.Exists(AdjustPath(second));
+        if (adjust)
+        {
+            ImageTexture adjustA = Picture(AdjustPath(first));
+            BindSurfaceTexture("season_adjust_a", adjustA);
+            BindSurfaceTexture("season_adjust_b", second == first ? adjustA : Picture(AdjustPath(second)));
+        }
+
+        Material.SetShaderParameter("use_season_adjust", adjust);
+        Material.SetShaderParameter("season_blend", blend);
+        Material.SetShaderParameter("season_far_everywhere", place);
+        Material.SetShaderParameter("use_seasons", true);
+        _seasonShown = true;
+
+        // Snow (terrain snow), from colour/snow beside the seasons folder, unless --no-snow: the share of the
+        // ground under snow each month, and once for all months how much of it shows from above.
+        string snowFolder = Path.Combine(_groundFolder ?? BaseFolder, ColourPackFolder, "snow");
+        string SnowPath(int month) => Path.Combine(snowFolder, $"snow_{month:00}.png");
+        string visibilityPath = Path.Combine(snowFolder, "snow_visibility.png");
+        string kindsPath = Path.Combine(snowFolder, "visibility.txt");
+        string treesPath = Path.Combine(snowFolder, "tree_visibility.png");
+        _seasonSnow = !args.Contains("--no-snow") && File.Exists(SnowPath(first)) && File.Exists(SnowPath(second))
+            && File.Exists(visibilityPath) && File.Exists(kindsPath) && File.Exists(treesPath);
+        Material.SetShaderParameter("use_snow", _seasonSnow);
+        if (_seasonSnow)
+        {
+            ImageTexture snowA = Picture(SnowPath(first));
+            BindSurfaceTexture("snow_a", snowA);
+            BindSurfaceTexture("snow_b", second == first ? snowA : Picture(SnowPath(second)));
+            if (_snowVisibilityPath != visibilityPath)
+            {
+                BindSurfaceTexture("snow_cover_visibility", Picture(visibilityPath));
+                BindSurfaceTexture("snow_tree_visibility", Picture(treesPath));
+                Material.SetShaderParameter("snow_visibility", ReadSnowVisibility(kindsPath));
+                _snowVisibilityPath = visibilityPath;
+            }
+
+            // Snow on little of the ground fades out: none shows below 10% of the ground, all of it from 60%,
+            // so a place snowy only now and then (the monthly share is a five-year average) does not get a
+            // thin white wash. Tests: -- --snow-curve=a,b tries other limits, --snow-curve=off turns it
+            // off; --snow-white=r,g,b sets the snow's colour (sRGB, 0-1); --snow-forest-texture=x how much
+            // of the canopy's pattern shows on snow among trees.
+            float[] Numbers(string name) => args.FirstOrDefault(a => a.StartsWith(name))?[name.Length..].Split(',')
+                .Select(s => float.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            float[] curve = args.Contains("--snow-curve=off") ? new[] { 0f, 0f } : Numbers("--snow-curve=") ?? new[] { 0.1f, 0.6f };
+            Material.SetShaderParameter("snow_curve", curve is { Length: 2 } ? new Vector2(curve[0], curve[1]) : Vector2.Zero);
+            float[] white = Numbers("--snow-white=");
+            Material.SetShaderParameter("snow_colour", white is { Length: 3 } ? new Color(white[0], white[1], white[2]) : new Color(0.90f, 0.92f, 0.95f));
+            float[] texture = Numbers("--snow-forest-texture=");
+            Material.SetShaderParameter("snow_forest_texture", texture is { Length: 1 } ? texture[0] : 1.5f);
+        }
+        else if (File.Exists(SnowPath(first)) && !File.Exists(treesPath))
+        {
+            GD.Print($"Terrain: the snow in {snowFolder} is from an older terrain snow; bake it again.");
+        }
+
+        GD.Print($"Terrain: {SeasonName}, {(place ? "place by place" : "kind by kind")}, from {folder} ({timer.ElapsedMilliseconds} ms)");
+        return null;
+    }
+
+    /// <summary>
+    /// Each kind's visibility of snow from above, from visibility.txt (terrain snow): lines of a kind's name and a
+    /// number, in Cover's order; # starts a comment.
+    /// </summary>
+    private static float[] ReadSnowVisibility(string path)
+    {
+        var values = new List<float>();
+        foreach (string line in File.ReadLines(path))
+        {
+            string text = line.Split('#')[0].Trim();
+            if (text.Length == 0) continue;
+            string[] parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            values.Add(float.Parse(parts[^1], System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        if (values.Count != 11) throw new InvalidDataException($"{path} has {values.Count} kinds, not 11.");
+        return values.ToArray();
+    }
+
+    private void BindSurfaceTexture(StringName uniform, Texture texture)
+    {
+        // The material keeps its own reference. Retire the temporary Variant's reference now,
+        // so an old detail array or palette can be released during play.
+        using Variant value = texture == null ? default : (Variant)texture;
+        Material.SetShaderParameter(uniform, value);
+    }
+
     /// <summary>An error on screen, and in the log, naming the packs that are not there.</summary>
     private void ShowMissingPacks()
     {
         string folders = string.Join(", ", MissingPacks.Select(n => n switch
         {
-            "heights" => "terrain", "colour" => "surface", _ => n,
+            "heights" => "terrain", "colour" => _surfaceFolder, _ => n,
         }));
         string message =
             $"Terrain data is missing: no {string.Join(", ", MissingPacks)} tiles were found.\n" +
@@ -244,37 +671,69 @@ public partial class TerrainRenderer : Node3D
         label.AddThemeConstantOverride("outline_size", 8);
         layer.AddChild(label);
         AddChild(layer);
+        _missingPacksLayer = layer;
     }
 
     /// <summary>
     /// The colour of each kind of ground (cover_colours.png, beside the land cover tiles): one
     /// world map per kind stacked top to bottom. A mod's copy replaces the base one.
     /// </summary>
-    private Texture2DArray LoadCoverColours()
+    private (Texture2DArray Atlas, ImageTexture Materials) LoadCoverColours(bool authored, TerrainPackSet colourPack, TerrainPackSet colours, TerrainPackSet coverPacks = null)
     {
         const int width = 720, height = 360, kinds = 11;
-        for (int i = Cover.Packs.Roots.Count - 1; i >= 0; i--)
+        // The four-pack map keeps the kinds' colours in its colour pack; the five-pack one, beside the land cover.
+        var roots = authored ? colours.Roots : colourPack != null ? colourPack.Roots : (coverPacks ?? Cover.Packs).Roots;
+        for (int i = roots.Count - 1; i >= 0; i--)
         {
-            string path = Path.Combine(Cover.Packs.Roots[i], "cover_colours.png");
+            string path = Path.Combine(roots[i], "cover_colours.png");
             if (!File.Exists(path)) continue;
-            Image atlas = Image.LoadFromFile(path);
+            using Image atlas = Image.LoadFromFile(path);
             if (atlas == null || atlas.GetWidth() != width || atlas.GetHeight() != height * kinds)
             {
                 GD.PushWarning($"Terrain: {path} should be {width} x {height * kinds} pixels; land cover is not drawn.");
-                return null;
+                return (null, null);
             }
 
             atlas.Convert(Image.Format.Rgba8);
             var layers = new Godot.Collections.Array<Image>();
             for (int k = 0; k < kinds; k++) layers.Add(atlas.GetRegion(new Rect2I(0, k * height, width, height)));
             var texture = new Texture2DArray();
-            texture.CreateFromImages(layers);
-            return texture;
+            Error result = texture.CreateFromImages(layers);
+            foreach (Image layer in layers) layer.Dispose();
+            if (result != Error.Ok)
+            {
+                GD.PushWarning($"Terrain: could not create the land-cover palette from {path} ({result}).");
+                texture.Dispose();
+                return (null, null);
+            }
+            // Keep material weights paired with the palette that supplied the atlas.
+            return (texture, authored ? LoadAuthoredMaterials(roots[i]) : null);
         }
 
         if (Cover.Packs.TileCount > 0) GD.PushWarning("Terrain: land cover tiles found without cover_colours.png; they are not drawn.");
-        return null;
+        return (null, null);
     }
+
+    private static ImageTexture LoadAuthoredMaterials(string folder)
+    {
+        string path = Path.Combine(folder, "ground_materials.png");
+        if (!File.Exists(path)) return null;
+        using Image mask = Image.LoadFromFile(path);
+        if (mask == null || mask.GetWidth() != 1440 || mask.GetHeight() != 720)
+        {
+            GD.PushWarning($"Terrain: {path} should be a 1440 x 720 ground material map.");
+            return null;
+        }
+        // RGB holds sand, rock and the area where surface tiles retain geographic detail on zoom.
+        // Alpha, when present, holds how sure the measured colour is (automatic areas).
+        bool confidence = mask.DetectAlpha() != Image.AlphaMode.None;
+        mask.Convert(Image.Format.Rgba8);
+        var texture = ImageTexture.CreateFromImage(mask);
+        if (confidence) texture.SetMeta(ConfidenceMeta, true);
+        return texture;
+    }
+
+    private static readonly StringName ConfidenceMeta = "colour_confidence";
 
     /// <summary>Kinds of ground in land cover order (Cover in the terrain tool).</summary>
     private static readonly string[] KindNames =
@@ -284,7 +743,7 @@ public partial class TerrainRenderer : Node3D
     private bool _showGroundTextures = true;
 
     /// <summary>Whether ground textures were found and loaded.</summary>
-    public bool HasGroundTextures => _groundTextures != null;
+    public bool HasGroundTextures => _groundTextures != null || _authoredMaterials != null;
 
     /// <summary>
     /// Whether the close-up ground textures are drawn (P in game, for comparing with and without).
@@ -296,7 +755,8 @@ public partial class TerrainRenderer : Node3D
         set
         {
             _showGroundTextures = value;
-            Material.SetShaderParameter("use_ground_textures", ShowGroundTextures);
+            Material.SetShaderParameter("use_ground_textures", value && _groundTextures != null);
+            Material.SetShaderParameter("show_authored_grain", value);
         }
     }
 
@@ -443,21 +903,26 @@ public partial class TerrainRenderer : Node3D
     /// tiles of earlier ones. In the editor these sit in the project folder; in an exported
     /// game, beside the executable.
     /// </summary>
-    private static TerrainPackSet FindPacks(string folder, string extension, string kind)
-    {
-        string root = OS.HasFeature("editor")
-            ? ProjectSettings.GlobalizePath("res://")
-            : OS.GetExecutablePath().GetBaseDir();
-        // -- --data-base=<folder> reads the base packs from elsewhere, for testing other bakes.
-        string baseFolder = Path.Combine(root, "data", "base");
-        foreach (string arg in OS.GetCmdlineUserArgs())
-        {
-            if (arg.StartsWith("--data-base=")) baseFolder = arg["--data-base=".Length..];
-        }
+    private static string GameRoot => OS.HasFeature("editor")
+        ? ProjectSettings.GlobalizePath("res://")
+        : OS.GetExecutablePath().GetBaseDir();
 
-        var packs = new TerrainPackSet(extension);
-        int baseTiles = packs.AddPack(Path.Combine(baseFolder, folder));
-        GD.Print($"Terrain: base {kind} pack has {baseTiles} tiles.");
+    /// <summary>The startup map supplies the heights and the initial set of ground textures.</summary>
+    private string BaseFolder => _mapCycle[0].Folder;
+
+    /// <summary>True if the base map has this pack, with an index or at least one tile.</summary>
+    private bool BaseHasPack(string folder, string extension, string baseFolder = null)
+    {
+        string pack = Path.Combine(baseFolder ?? BaseFolder, folder);
+        return PackIndex.Read(pack, extension)?.Count > 0 || PackIndex.Scan(pack, extension).Any();
+    }
+
+    private TerrainPackSet FindPacks(string folder, string extension, string kind, string indexName = null, byte colourPackHalf = 0, string baseFolder = null)
+    {
+        string root = GameRoot;
+        var packs = new TerrainPackSet(extension, indexName, colourPackHalf);
+        int baseTiles = packs.AddPack(Path.Combine(baseFolder ?? BaseFolder, folder));
+        GD.Print($"Terrain: base {kind} pack has {baseTiles} tiles" + (packs.LastFromIndex ? ", from its index." : ", found by listing its folders (no index)."));
 
         string mods = Path.Combine(root, "mods");
         if (Directory.Exists(mods))
@@ -466,8 +931,22 @@ public partial class TerrainRenderer : Node3D
             {
                 string pack = Path.Combine(mod, folder);
                 if (!Directory.Exists(pack)) continue;
-                int tiles = packs.AddPack(pack);
-                GD.Print($"Terrain: mod \"{Path.GetFileName(mod)}\" adds or replaces {tiles} {kind} tiles.");
+                // A full authored bake chose its own sparse tile tree. Inheriting a finer tile
+                // dropped by this palette would put the old colours back when zooming in.
+                bool fullPalette = folder == "surface-authored" && File.Exists(Path.Combine(pack, "palette.json"));
+                var target = fullPalette ? new TerrainPackSet(extension, indexName, colourPackHalf) : packs;
+                int tiles = target.AddPack(pack, hidesFinerBelow: !fullPalette);
+                if (fullPalette)
+                {
+                    if (!target.Has(new TileId(0, 0, 0)) || !target.Has(new TileId(0, 1, 0)) ||
+                        !File.Exists(Path.Combine(pack, "cover_colours.png")))
+                    {
+                        GD.PushWarning($"Terrain: skipping incomplete authored palette in {pack}.");
+                        continue;
+                    }
+                    packs = target;
+                }
+                GD.Print($"Terrain: mod \"{Path.GetFileName(mod)}\" adds or replaces {tiles} {kind} tiles" + (target.LastHidden > 0 ? $" and hides {target.LastHidden} finer ones beneath." : "."));
             }
         }
 

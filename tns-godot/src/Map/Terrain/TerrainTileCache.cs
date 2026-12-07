@@ -76,7 +76,8 @@ public sealed class TerrainTileCache
     /// <param name="decode">Turns a tile file into the texture's pixel bytes. Runs on a worker thread.</param>
     /// <param name="blank">Pixel bytes of the blank layer.</param>
     /// <param name="size">Samples a side of each layer: 257, or 129 for tiles kept at half resolution.</param>
-    public TerrainTileCache(TerrainPackSet packs, int layers, Image.Format format, Func<byte[], byte[]> decode, byte[] blank, int size = HeightTile.Samples)
+    public TerrainTileCache(TerrainPackSet packs, int layers, Image.Format format, Func<byte[], byte[]> decode, byte[] blank,
+        int size = HeightTile.Samples, Texture2DArray texture = null)
     {
         _packs = packs;
         _format = format;
@@ -84,11 +85,15 @@ public sealed class TerrainTileCache
         Layers = layers;
         BytesPerLayer = blank.Length;
         _size = size;
-        Image empty = Image.CreateFromData(size, size, false, format, blank);
-        var images = new Godot.Collections.Array<Image>();
-        for (int i = 0; i < layers; i++) images.Add(empty);
-        Texture = new Texture2DArray();
-        Texture.CreateFromImages(images);
+        if (texture == null)
+        {
+            using Image empty = Image.CreateFromData(size, size, false, format, blank);
+            var images = new Godot.Collections.Array<Image>();
+            for (int i = 0; i < layers; i++) images.Add(empty);
+            texture = new Texture2DArray();
+            texture.CreateFromImages(images);
+        }
+        Texture = texture;
         for (int layer = layers - 1; layer >= 1; layer--) _freeLayers.Push(layer);
     }
 
@@ -206,7 +211,10 @@ public sealed class TerrainTileCache
     /// keeps them for good. Called once at the start; the files are read on several threads.
     /// Returns how many tiles it loaded.
     /// </summary>
-    public int LoadPinned(int maxLevel)
+    public int LoadPinned(int maxLevel) => UploadPinned(ReadPinned(maxLevel));
+
+    /// <summary>Decode coarse tiles before changing the contents of a reused texture.</summary>
+    internal (TileId Id, byte[] Pixels)[] ReadPinned(int maxLevel)
     {
         var ids = new List<TileId>();
         for (int level = 0; level <= maxLevel; level++)
@@ -223,27 +231,33 @@ public sealed class TerrainTileCache
 
         // Keep at least half the layers free for the tiles the view asks for.
         if (ids.Count > _freeLayers.Count / 2) ids.RemoveRange(_freeLayers.Count / 2, ids.Count - _freeLayers.Count / 2);
-        var pixels = new byte[ids.Count][];
+        var tiles = new (TileId Id, byte[] Pixels)[ids.Count];
         Parallel.For(0, ids.Count, i =>
         {
+            TileId id = ids[i];
             try
             {
-                pixels[i] = _decode(System.IO.File.ReadAllBytes(_packs.PathOf(ids[i])));
-                if (pixels[i].Length != BytesPerLayer) pixels[i] = null;
+                byte[] pixels = _decode(System.IO.File.ReadAllBytes(_packs.PathOf(id)));
+                if (pixels.Length == BytesPerLayer) tiles[i] = (id, pixels);
             }
             catch (Exception e)
             {
-                GD.PushWarning($"Terrain tile {_packs.PathOf(ids[i])} could not be read: {e.Message}");
+                GD.PushWarning($"Terrain tile {_packs.PathOf(id)} could not be read: {e.Message}");
             }
         });
+        return tiles;
+    }
 
+    internal int UploadPinned((TileId Id, byte[] Pixels)[] tiles)
+    {
         int loaded = 0;
-        for (int i = 0; i < ids.Count; i++)
+        foreach (var (id, pixels) in tiles)
         {
-            if (pixels[i] == null) continue;
+            if (pixels == null) continue;
             int layer = _freeLayers.Pop();
-            Texture.UpdateLayer(Image.CreateFromData(_size, _size, false, _format, pixels[i]), layer);
-            _entries[ids[i]] = new Entry { Layer = layer, Pinned = true };
+            using Image image = Image.CreateFromData(_size, _size, false, _format, pixels);
+            Texture.UpdateLayer(image, layer);
+            _entries[id] = new Entry { Layer = layer, Pinned = true };
             loaded++;
         }
 

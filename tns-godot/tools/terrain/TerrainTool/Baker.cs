@@ -34,11 +34,16 @@ public sealed class Baker
     private int _subtreesDone;
     private DecisionLog _log;
 
-    public Baker(Recipe recipe, LayeredSource source)
+    /// <summary>Update mode (terrain bake --update): only these boxes are rebaked; tiles outside them are read from the pack.</summary>
+    private readonly double[][] _regions;
+    private bool Updating => _regions != null;
+
+    public Baker(Recipe recipe, LayeredSource source, double[][] update = null)
     {
         _recipe = recipe;
         _source = source;
         _rule = new DetailRule(recipe);
+        _regions = update;
         _output = recipe.Resolve(recipe.Output);
         int deepest = source.Layers.Max(layer => layer.NativeLevel);
         _maxLevel = Math.Min(recipe.MaxLevel ?? deepest, deepest);
@@ -75,8 +80,17 @@ public sealed class Baker
                           $"detail kept where slope changes by {_recipe.DetailSlope} over {_recipe.DetailAreaKm2:0} sq km, " +
                           (_recipe.MinElevationM.HasValue ? $"floor {_recipe.MinElevationM} m" : "sea bed kept"));
         Directory.CreateDirectory(_output);
-        // A patch (onlyBounds) re-decides only its own tiles, so it starts from the saved record.
-        _log = new DecisionLog(_output, keepExisting: _recipe.OnlyBounds != null);
+        PackIndex.Delete(_output);
+        if (Updating)
+        {
+            // Every tile wholly inside the boxes is made again; the ones still worth keeping are
+            // written back.
+            int removed = PackUpdate.DeleteInside(_output, HeightTile.FileExtension, _regions);
+            Console.WriteLine($"  update: removed {removed} old tiles inside the boxes");
+        }
+
+        // A patch (onlyBounds) or an update re-decides only its own tiles, so it starts from the saved record.
+        _log = new DecisionLog(_output, keepExisting: _recipe.OnlyBounds != null || Updating);
 
         // Work in parallel on the subtrees a few levels down, then finish the top by hand.
         int splitLevel = Math.Min(3, _maxLevel);
@@ -100,12 +114,24 @@ public sealed class Baker
 
         foreach (TileId root in new[] { new TileId(0, 0, 0), new TileId(0, 1, 0) })
         {
+            if (Updating && !InRegion(root)) continue;
             Built top = Build(root, finished);
             if (Wanted(root)) Write(root, top.Heights);
         }
 
-        WritePackInfo(timer.Elapsed);
+        if (Updating)
+        {
+            // pack.json describes the whole pack, not just what this update wrote.
+            var (tiles, bytes) = PackUpdate.Count(_output, HeightTile.FileExtension);
+            WritePackInfo(timer.Elapsed, tiles, bytes);
+            Console.WriteLine("  written by this update:");
+        }
+        else
+        {
+            WritePackInfo(timer.Elapsed, _tilesWritten, _bytesWritten);
+        }
         _log.Save();
+        Console.WriteLine($"  index: {PackIndex.Write(_output, HeightTile.FileExtension)} tiles listed in {PackIndex.FileName}");
         PrintSummary(timer.Elapsed);
         _work.Print("Heights");
     }
@@ -114,6 +140,7 @@ public sealed class Baker
     private Built Build(TileId id, ConcurrentDictionary<TileId, Built> finished)
     {
         if (finished != null && finished.TryGetValue(id, out Built done)) return done;
+        if (Updating && !InRegion(id)) return FromPack(id);
 
         bool outsideEdit = !Wanted(id);
         int leafLevel = Math.Min(_maxLevel, Math.Max(_source.NativeLevelFor(id), Math.Min(_recipe.FullLevel, _maxLevel)));
@@ -138,6 +165,7 @@ public sealed class Baker
         long started = _work.Start();
         long writing = 0;
         float[] heights = Shrink(children);
+        if (Updating && !PackUpdate.Inside(id, _regions)) KeepOutside(id, heights);
         bool allSea = children.All(c => c.AllSea);
         var result = new Built { Heights = heights, AllSea = allSea };
         float[] upsampled = null;
@@ -146,6 +174,12 @@ public sealed class Baker
         {
             TileId child = childIds[i];
             if (!Wanted(child)) continue;
+            if (Updating && !InRegion(child))
+            {
+                // Update: a stored tile outside the boxes still needs its ancestors kept.
+                result.HasWrittenChildren |= children[i].HasWrittenChildren;
+                continue;
+            }
             // A patch must write every tile it touches: a tile left out would let the tile from
             // the pack underneath show through with the old terrain.
             bool keep = _recipe.OnlyBounds != null;
@@ -173,12 +207,102 @@ public sealed class Baker
             else
             {
                 Interlocked.Increment(ref _tilesDropped[child.Level]);
+                // A tile reaching outside the boxes was not cleared beforehand.
+                if (Updating) DeleteIfThere(child);
             }
         }
 
         _work.Stop(allSea ? "average and measure: all four children all sea" : "average and measure: some land", started + writing);
         if (writing > 0) _work.Stop("compress and write kept tiles", Stopwatch.GetTimestamp() - writing);
         return result;
+    }
+
+    private bool InRegion(TileId id) =>
+        _regions.Any(r => id.East > r[0] && id.West < r[2] && id.North > r[1] && id.South < r[3]);
+
+    private void DeleteIfThere(TileId id)
+    {
+        string path = Path.Combine(_output, id.RelativePath);
+        if (File.Exists(path)) File.Delete(path);
+    }
+
+    /// <summary>
+    /// A tile as the game would draw it from the pack: the tile itself if stored, otherwise the
+    /// part of its nearest stored ancestor that covers it, stretched to full size (bilinear).
+    /// </summary>
+    private float[] ReadStored(TileId id, out bool stored)
+    {
+        stored = false;
+        for (TileId at = id; ; at = at.Parent)
+        {
+            string path = Path.Combine(_output, at.RelativePath);
+            if (File.Exists(path))
+            {
+                float[] heights = HeightTile.Decode(File.ReadAllBytes(path)).Heights;
+                if (at == id)
+                {
+                    stored = true;
+                    return heights;
+                }
+
+                int levels = id.Level - at.Level;
+                return Window(heights, levels, id.X - (at.X << levels), id.Y - (at.Y << levels));
+            }
+
+            if (at.Level == 0) break;
+        }
+
+        throw new InvalidDataException($"--update needs the height pack already baked; tile {id} has neither itself nor an ancestor in {_output}.");
+    }
+
+    /// <summary>Part (column, row) of a tile cut into 2^levels x 2^levels, at full size.</summary>
+    private static float[] Window(float[] heights, int levels, int column, int row)
+    {
+        const int n = HeightTile.Samples;
+        var result = new float[HeightTile.SampleCount];
+        double span = (double)HeightTile.Intervals / (1 << levels);
+        double x0 = column * span, y0 = row * span;
+        for (int r = 0; r < n; r++)
+        {
+            double fy = y0 + r * span / HeightTile.Intervals;
+            int iy = Math.Min((int)fy, n - 2);
+            float ty = (float)(fy - iy);
+            for (int k = 0; k < n; k++)
+            {
+                double fx = x0 + k * span / HeightTile.Intervals;
+                int ix = Math.Min((int)fx, n - 2);
+                float tx = (float)(fx - ix);
+                float a = heights[iy * n + ix], b = heights[iy * n + ix + 1];
+                float d = heights[(iy + 1) * n + ix], e = heights[(iy + 1) * n + ix + 1];
+                result[r * n + k] = (a + (b - a) * tx) * (1 - ty) + (d + (e - d) * tx) * ty;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Update mode: a tile outside the boxes, as the pack already holds it. Whether it is stored
+    /// tells its parent that it must be kept too.
+    /// </summary>
+    private Built FromPack(TileId id)
+    {
+        float[] heights = ReadStored(id, out bool stored);
+        return new Built { Heights = heights, AllSea = AllAtFloor(heights), HasWrittenChildren = stored };
+    }
+
+    /// <summary>
+    /// Update mode, for a tile reaching outside the boxes: outside them, the heights already in
+    /// the pack replace the freshly averaged ones, so nothing outside the boxes changes.
+    /// </summary>
+    private void KeepOutside(TileId id, float[] heights)
+    {
+        bool[] outside = PackUpdate.OutsideSamples(id, _regions);
+        float[] stored = ReadStored(id, out _);
+        for (int i = 0; i < heights.Length; i++)
+        {
+            if (outside[i]) heights[i] = stored[i];
+        }
     }
 
     private bool Wanted(TileId id)
@@ -251,7 +375,7 @@ public sealed class Baker
 
     private void Write(TileId id, float[] heights)
     {
-        byte[] file = new HeightTile(heights).Encode((float)_recipe.HeightStepM);
+        byte[] file = new HeightTile(heights).Encode((float)_recipe.HeightStepM, BakeSettings.Zlib);
         string path = Path.Combine(_output, id.RelativePath);
         string folder = Path.GetDirectoryName(path)!;
         _ = _createdFolders.GetOrAdd(folder, static path => new Lazy<DirectoryInfo>(() => Directory.CreateDirectory(path))).Value;
@@ -260,16 +384,16 @@ public sealed class Baker
         Interlocked.Add(ref _bytesWritten[id.Level], file.Length);
     }
 
-    private void WritePackInfo(TimeSpan elapsed)
+    private void WritePackInfo(TimeSpan elapsed, long[] tiles, long[] bytes)
     {
         var info = new Dictionary<string, object>
         {
             ["format"] = 1,
             ["name"] = _recipe.Name,
             ["tileSamples"] = HeightTile.Samples,
-            ["maxLevel"] = Array.FindLastIndex(_tilesWritten, count => count > 0),
-            ["tiles"] = _tilesWritten.Sum(),
-            ["bytes"] = _bytesWritten.Sum(),
+            ["maxLevel"] = Array.FindLastIndex(tiles, count => count > 0),
+            ["tiles"] = tiles.Sum(),
+            ["bytes"] = bytes.Sum(),
             ["minElevationM"] = _recipe.MinElevationM,
             ["detailSlope"] = _recipe.DetailSlope,
             ["detailAreaKm2"] = _recipe.DetailAreaKm2,

@@ -1,0 +1,224 @@
+{
+    "worldLevel":  5,
+    "regionalLevel":  7,
+    "colours":  {
+                    "tree":  "#465c40",
+                    "shrub":  "#827c58",
+                    "grass":  "#939261",
+                    "crop":  "#a39a69",
+                    "built":  "#9e9386",
+                    "bare":  "#b59977",
+                    "snow":  "#e1e5e6",
+                    "water":  "#416379",
+                    "wetland":  "#657b62",
+                    "mangrove":  "#496b56",
+                    "moss":  "#888565"
+                },
+    "regions":  [
+                    {
+                        "name":  "ParÃƒÆ’Ã‚Â¡ and the lower Amazon",
+                        "bounds":  [
+                                       -59,
+                                       -12,
+                                       -44,
+                                       3
+                                   ],
+                        "featherDegrees":  2.5,
+                        "colours":  {
+                                        "tree":  "#34563d",
+                                        "wetland":  "#586e4f",
+                                        "grass":  "#8c9667",
+                                        "shrub":  "#71805a",
+                                        "crop":  "#9a945f",
+                                        "bare":  "#b19570",
+                                        "mangrove":  "#405f4a"
+                                    }
+                    },
+                    {
+                        "name":  "Nile Valley and Delta",
+                        "bounds":  [
+                                       24,
+                                       20,
+                                       38,
+                                       34
+                                   ],
+                        "featherDegrees":  2,
+                        "colours":  {
+                                        "bare":  "#c2a782",
+                                        "crop":  "#72834b",
+                                        "built":  "#ad9c86",
+                                        "wetland":  "#4e705b",
+                                        "grass":  "#979767",
+                                        "shrub":  "#9b946c",
+                                        "tree":  "#596d48"
+                                    }
+                    },
+                    {
+                        "name":  "Central Namib coast and escarpment",
+                        "bounds":  [
+                                       13.4,
+                                       -26.9,
+                                       18.8,
+                                       -22.4
+                                   ],
+                        "featherDegrees":  0.75,
+                        "colours":  {
+                                        "bare":  "#ad9474",
+                                        "grass":  "#a39474",
+                                        "shrub":  "#90795c",
+                                        "tree":  "#5a6749"
+                                    }
+                    }
+                ],
+    "detailAreas":  [
+
+                    ],
+    "groundMaterials":  [
+
+                        ],
+    "librarySize":  48,
+    "autoAreas":  [
+                      {
+                          "name":  "Sahara",
+                          "bounds":  [
+                                         -17.5,
+                                         13.5,
+                                         35.5,
+                                         34
+                                     ],
+                          "fadeDegrees":  1.5,
+                          "level":  7,
+                          "strength":  1.2,
+                          "snap":  true,
+                          "copyFill":  true,
+                          "holdout":  [
+                                          -2.8,
+                                          25.4,
+                                          -2.4,
+                                          25.8
+                                      ]
+                      },
+                      {
+                          "name":  "Namib",
+                          "bounds":  [
+                                         11.5,
+                                         -29.5,
+                                         19.5,
+                                         -17
+                                     ],
+                          "fadeDegrees":  1,
+                          "level":  7,
+                          "strength":  1.2,
+                          "snap":  true,
+                          "copyFill":  true,
+                          "holdout":  [
+                                          15.2,
+                                          -24.9,
+                                          15.6,
+                                          -24.5
+                                      ]
+                      },
+                      {
+                          "name":  "Arabia",
+                          "bounds":  [
+                                         34,
+                                         12,
+                                         60,
+                                         33
+                                     ],
+                          "fadeDegrees":  1.5,
+                          "level":  7,
+                          "strength":  1.2,
+                          "snap":  true,
+                          "copyFill":  true,
+                          "holdout":  [
+                                          52,
+                                          20.8,
+                                          52.4,
+                                          21.2
+                                      ]
+                      },
+                      {
+                          "name":  "Australian interior",
+                          "bounds":  [
+                                         112.5,
+                                         -32.5,
+                                         146,
+                                         -17
+                                     ],
+                          "fadeDegrees":  1.5,
+                          "level":  7,
+                          "strength":  1.2,
+                          "snap":  true,
+                          "copyFill":  true,
+                          "holdout":  [
+                                          137,
+                                          -25.4,
+                                          137.4,
+                                          -25
+                                      ]
+                      },
+                      {
+                          "name":  "Aral, Kyzylkum and Karakum",
+                          "bounds":  [
+                                         50,
+                                         36.5,
+                                         68,
+                                         48.5
+                                     ],
+                          "fadeDegrees":  1.5,
+                          "level":  7,
+                          "strength":  1.2,
+                          "snap":  true,
+                          "copyFill":  true
+                      },
+                      {
+                          "name":  "Atacama",
+                          "bounds":  [
+                                         -72.5,
+                                         -30,
+                                         -66,
+                                         -16
+                                     ],
+                          "fadeDegrees":  1,
+                          "level":  7,
+                          "strength":  1.2,
+                          "snap":  true,
+                          "copyFill":  true
+                      },
+                      {
+                          "name":  "Taklamakan and Gobi",
+                          "bounds":  [
+                                         73,
+                                         35.5,
+                                         112,
+                                         46.5
+                                     ],
+                          "fadeDegrees":  1.5,
+                          "level":  7,
+                          "strength":  1.2,
+                          "snap":  true,
+                          "copyFill":  true,
+                          "holdout":  [
+                                          82,
+                                          38.3,
+                                          82.4,
+                                          38.7
+                                      ]
+                      },
+                      {
+                          "name":  "US Southwest",
+                          "bounds":  [
+                                         -121,
+                                         30,
+                                         -106,
+                                         42
+                                     ],
+                          "fadeDegrees":  1,
+                          "level":  7,
+                          "strength":  1.2,
+                          "snap":  true,
+                          "copyFill":  true
+                      }
+                  ]
+}

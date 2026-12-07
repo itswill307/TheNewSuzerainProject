@@ -10,8 +10,11 @@ namespace Tns.Map;
 ///   WASD / arrows: pan              Wheel up zooms toward the cursor
 ///   Right drag: tilt up/down and side to side, eases back on release
 ///   G: grid   T: distortion circles   R: ring round the target   L: terrain tile outlines
+///   M / Shift+M: next / previous comparison map; test only
+///   B: switch the map on screen to its earlier copy beside it (folder ending in _before) and back; test only
+///   [ / ]: previous / next month (seasonal colour and snow, where the map has them; timeless between December and January); test only
 ///   F: manual fold on/off   Q / E: fold less / more   Space: play the fold back and forth
-///   1-5: jump to a test place
+///   1-7: jump to a test place (6 Libya, 7 Rondonia)
 ///   (F3, handled by the debug HUD: show or hide the on-screen readout)
 /// </summary>
 public partial class MapInput : Node
@@ -31,6 +34,8 @@ public partial class MapInput : Node
     private bool _playing;
     private double _playTime;
     private double _playLatitudeDeg;
+    private Label _surfaceNotice;
+    private Tween _surfaceNoticeFade;
 
     public override void _Ready()
     {
@@ -51,7 +56,7 @@ public partial class MapInput : Node
                 _view.Tilt(-motion.Relative.X * TiltDegreesPerPixel, -motion.Relative.Y * TiltDegreesPerPixel);
                 break;
             case InputEventKey { Pressed: true, Echo: false } key:
-                OnKey(key.PhysicalKeycode);
+                OnKey(key.PhysicalKeycode, key.ShiftPressed);
                 break;
         }
     }
@@ -95,7 +100,7 @@ public partial class MapInput : Node
         }
     }
 
-    private void OnKey(Key key)
+    private void OnKey(Key key, bool shiftPressed)
     {
         switch (key)
         {
@@ -105,6 +110,18 @@ public partial class MapInput : Node
             case Key.L: _view.ShowTileLevels = !_view.ShowTileLevels; break;
             case Key.P: _view.Terrain.ShowGroundTextures = !_view.Terrain.ShowGroundTextures; break;
             case Key.O: _view.Terrain.FastLoading = !_view.Terrain.FastLoading; break;
+            case Key.M:
+                ShowSurfaceNotice(_view.Terrain.ToggleSurface(backward: shiftPressed));
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.B:
+                ShowSurfaceNotice(_view.Terrain.ToggleBefore());
+                GetViewport().SetInputAsHandled();
+                break;
+            case Key.Bracketleft or Key.Bracketright:
+                ShowSurfaceNotice(_view.Terrain.StepSeason(key == Key.Bracketright ? 1 : -1));
+                GetViewport().SetInputAsHandled();
+                break;
             case Key.F:
                 _view.ManualFoldAmount = _view.Fold;
                 _view.ManualFold = !_view.ManualFold;
@@ -120,10 +137,39 @@ public partial class MapInput : Node
                 if (index < TestPlaces.All.Length)
                 {
                     TestPlace place = TestPlaces.All[index];
-                    _view.SetView(place.LatitudeDeg, place.LongitudeDeg, _view.VisibleHeightKm);
+                    _view.SetView(place.LatitudeDeg, place.LongitudeDeg, place.HeightKm ?? _view.VisibleHeightKm);
                 }
                 break;
         }
+    }
+
+    private void ShowSurfaceNotice(string message)
+    {
+        if (_surfaceNotice == null)
+        {
+            var overlay = new CanvasLayer { Layer = 10 };
+            AddChild(overlay);
+            _surfaceNotice = new Label
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            overlay.AddChild(_surfaceNotice);
+            _surfaceNotice.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
+            _surfaceNotice.OffsetTop = -62;
+            _surfaceNotice.OffsetBottom = -16;
+            _surfaceNotice.AddThemeFontSizeOverride("font_size", 20);
+            _surfaceNotice.AddThemeColorOverride("font_outline_color", Colors.Black);
+            _surfaceNotice.AddThemeConstantOverride("outline_size", 7);
+        }
+
+        _surfaceNoticeFade?.Kill();
+        _surfaceNotice.Text = message;
+        _surfaceNotice.Modulate = Colors.White;
+        _surfaceNoticeFade = CreateTween();
+        _surfaceNoticeFade.TweenInterval(1.7);
+        _surfaceNoticeFade.TweenProperty(_surfaceNotice, "modulate:a", 0.0f, 0.3);
     }
 
     /// <summary>Zooms in and out across the whole fold range so the fold can be watched hands-free.</summary>

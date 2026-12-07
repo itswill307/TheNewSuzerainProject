@@ -1,0 +1,73 @@
+{
+  // The modern ground (WorldCover 2021, no 1946 edits) painted with the timeless colour: a typical
+  // year without snow (terrain timeless recipes/timeless.json), in place of Blue Marble's July.
+  // A working view to judge the new colour against terrain-bakes/modern_2021 before the map is taken back
+  // to 1946; the game shows it with --data-base=../terrain-bakes/modern_timeless.
+  "name": "Modern Earth, timeless colour",
+  "coverOutput": "../../../../terrain-bakes/modern_timeless/cover",
+  "colourOutput": "../../../../terrain-bakes/modern_timeless/surface",
+  "waterOutput": "../../../../terrain-bakes/modern_timeless/water",
+  "detailOutput": "../../../../terrain-bakes/modern_timeless/detail",
+
+  // The detail comes from the sharper timeless picture (terrain timeless recipes/timeless.json
+  // --pattern): the 5.6 km colour times the 1 km albedo's light and dark. It goes to level 6
+  // (1.2 km), about as sharp as the 1 km albedo really is, everywhere, open ground included; finer,
+  // it would only divide a smooth colour by the land cover's sharper pattern. No Blue Marble.
+  // After the bake, terrain colourpack joins the surface and detail packs into the colour pack.
+  // detailImagesEverywhere: without it, openSquares below would keep the sharper picture to its
+  // own squares and below level 6, which is never, and every tile would get the 5.6 km colour.
+  "detailImages": "../../../../terrain-derived/brdf_climatology/pattern_1km",
+  "detailImagesEverywhere": true,
+  "detailMaxLevel": 6,
+  // No fading of the detail on steep ground: that hid Blue Marble's shadows, and the albedo has
+  // none, so on slopes it would only throw the mountains' own light and dark away.
+  "detailSlopeStart": 100,
+  "detailSlopeEnd": 101,
+  "detailAreaKm2": 100,
+  // Below level 6, in every land square downloaded from Sentinel-2 (download_s2_squares.ps1 with
+  // lists/s2_land_squares.csv), finer light and dark within each kind of ground (terrain
+  // s2detail), to level 8 (305 m). It changes only brightness, and fades out on slopes, where the
+  // light and dark in the picture is mostly shadow.
+  "detailFineImages": "../../../../terrain-derived/sentinel2_masked/fine",
+  "detailFineSquares": "../../../../terrain-derived/sentinel2_masked/fine/squares.csv",
+  "detailFineMaxLevel": 8,
+  // At level 6, the light and dark from about 1 to 12 km comes from Sentinel-2 in place of the
+  // 1 km albedo pattern (terrain s2mid --across-kinds: all land as one kind, water, snow and
+  // unknown ground left out). The finer layer above then leaves out what level 6 already shows.
+  "detailMidImages": "../../../../terrain-derived/sentinel2_masked/mid",
+  "openSquares": "../lists/open_squares.csv",
+  "colourOpenMaxLevel": 7,
+
+  "landCover": "../../../../terrain-sources/worldcover_160m",
+  "landCoverFill": "../../../../terrain-derived/worldcover_arctic",
+  "colourImage": "../../../../terrain-derived/brdf_climatology/timeless/timeless.png",
+  "colourCache": "../../../../terrain-derived/brdf_climatology/timeless/surface_colours.bin",
+  // Blue Marble's forest needed a limit in cleared country; the climatology is measured on the same
+  // years as WorldCover, so none for now.
+  "colourForestCap": 0,
+  // The climatology has real values to the poles (Blue Marble was plain white north of 80 N).
+  "pictureNorthLimit": 90,
+  "elevation": {
+    "path": "../../../../terrain-sources/etopo2022_15s"
+  },
+
+  "maxLevel": 9,
+  "coverMinLevel": 7,
+  "coverAreaKm2": 20,
+  "coverMaxLevel": 8,
+  "coverMatchHeights": "../../../../terrain-bakes/modern_2021/terrain",
+  "coverPlainsHeightLevel": 7,
+  "coverLevelsBeyondHeights": 1,
+
+  "colourMaxLevel": 6,
+  "waterMaxLevel": 9,
+  "colourTolerance": 0.04,
+  "colourAreaKm2": 100,
+  "waterAreaKm2": 1.0,
+  "waterSteps": 16,
+  "colourQuality": 85,
+  "colourRadiusKm": 30,
+  "lakeAboveM": 25,
+  "deepestSeaM": 6000,
+  "classColours": {}
+}
