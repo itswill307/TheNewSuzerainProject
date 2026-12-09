@@ -26,9 +26,12 @@ VS Code, Obsidian and so on). The parts about baking are written for Windows.
 
 Download the map you want to install from GitHub Releases. Each ZIP contains its pack's folder.
 
-- **Selective Sentinel-2.** Download `colour.zip`, `cover.zip`, `ground.zip`, `terrain.zip` and
-  `water.zip`. Extract them into `tns-godot/data/sentinel2_selective_level8`.
-  [Selective Sentinel-2 release](https://github.com/itswill307/TheNewSuzerainProject/releases/tag/sentinel2-selective-2026-12-06)
+- **Selective Sentinel-2.** Download `cover.zip`, `ground.zip`, `terrain.zip` and `water.zip`
+  from the [Selective Sentinel-2 release](https://github.com/itswill307/TheNewSuzerainProject/releases/tag/sentinel2-selective-2026-12-06),
+  and `colour.zip` from the [seam fix release](https://github.com/itswill307/TheNewSuzerainProject/releases/tag/sentinel2-selective-2026-12-08).
+  Extract them into `tns-godot/data/sentinel2_selective_level8`. The seam fix release's colour pack
+  removes the straight light and dark lines along the Sentinel-2 orbit tracks; the earlier release's
+  `colour.zip` is the same map with those lines left in.
 - **Satellite comparison.** Download `terrain.zip`, `cover.zip`, `water.zip`, `surface.zip`,
   `detail.zip` and `ground.zip` from the newest `terrain-<date>` release. Extract them into
   `tns-godot/data/base`. [Base terrain release](https://github.com/itswill307/TheNewSuzerainProject/releases/tag/terrain-2026-11-24)
@@ -44,6 +47,22 @@ godot --path .
 The main scene starts with Selective Sentinel-2 when its pack is installed in
 `data/sentinel2_selective_level8`. An installation with only `data/base` starts on Satellite.
 See [Sentinel-2 Detail on the Modern Map](docs/sentinel2_detail.md) for the source data and bake steps.
+
+### Comparing before and after the seam fix
+
+The B key switches to a folder with the same name as the map's folder plus `_before`. To compare
+the seam-fixed map with the one before the fix:
+
+1. Extract the earlier release's `colour.zip` (sentinel2-selective-2026-12-06) into
+   `tns-godot/data/sentinel2_selective_level8_before`.
+2. Link the packs that didn't change. On a Mac or Linux:
+   ```sh
+   cd tns-godot/data/sentinel2_selective_level8_before
+   for p in cover water terrain ground; do ln -s ../sentinel2_selective_level8/$p $p; done
+   ```
+   On Windows, run `mklink /J cover ..\sentinel2_selective_level8\cover` in that folder, and the
+   same for `water`, `terrain` and `ground`.
+3. Run the game and press B. The notice at the top of the screen says which version is showing.
 
 ## Controls
 
