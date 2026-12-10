@@ -14,21 +14,11 @@ public sealed class TerrainPackSet
     /// <summary>The file extension of this kind of tile, such as ".tnsh".</summary>
     public string Extension { get; }
 
-    /// <param name="extension">The tile files' extension.</param>
-    /// <param name="indexName">The index listing this set's tiles (PackIndex), if not tiles.idx: the
-    /// colour pack lists the tiles holding each half in colour.idx and pattern.idx.</param>
-    /// <param name="colourPackHalf">For one half of a colour pack (ColourPackTile.HasColour or
-    /// HasPattern): a pack without that index is listed folder by folder, keeping only the files
-    /// that hold the half.</param>
-    public TerrainPackSet(string extension = HeightTile.FileExtension, string indexName = null, byte colourPackHalf = 0)
+    public TerrainPackSet(string extension = HeightTile.FileExtension)
     {
         Extension = extension;
-        _indexName = indexName ?? PackIndex.FileName;
-        _half = colourPackHalf;
     }
 
-    private readonly string _indexName;
-    private readonly byte _half;
     private readonly List<string> _roots = new();
     // Which pack supplies each tile. Later packs overwrite earlier entries.
     private readonly Dictionary<TileId, int> _owner = new();
@@ -75,14 +65,12 @@ public sealed class TerrainPackSet
 
     private List<TileId> ListTiles(string root)
     {
-        List<TileId> indexed = PackIndex.Read(root, Extension, _indexName);
+        List<TileId> indexed = PackIndex.Read(root, Extension);
         LastFromIndex = indexed != null;
         var tiles = new List<TileId>();
         foreach (TileId id in indexed ?? (IEnumerable<TileId>)PackIndex.Scan(root, Extension))
         {
-            if (!id.IsValid) continue;
-            if (indexed == null && _half != 0 && (ColourPackTile.FlagsOf(Path.Combine(root, id.PathWith(Extension))) & _half) == 0) continue;
-            tiles.Add(id);
+            if (id.IsValid) tiles.Add(id);
         }
 
         return tiles;

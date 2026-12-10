@@ -24,12 +24,12 @@ public static class DetailSelect
     {
         if (!double.IsFinite(minimum) || minimum <= 0) throw new ArgumentException("--min-score must be positive.");
         if (threads < 1) throw new ArgumentException("--threads must be positive.");
-        var patterns = new TerrainPackSet(ColourPackTile.Extension, ColourPackTile.PatternIndex, ColourPackTile.HasPattern);
-        var colours = new TerrainPackSet(ColourPackTile.Extension, ColourPackTile.ColourIndex, ColourPackTile.HasColour);
+        var patterns = new TerrainPackSet(SurfaceTile.DetailExtension);
+        var colours = new TerrainPackSet(SurfaceTile.ColourExtension);
         var cover = new TerrainPackSet(SurfaceTile.CoverExtension);
         var water = new TerrainPackSet(SurfaceTile.WaterExtension);
-        string colour = Path.Combine(map, "colour");
-        patterns.AddPack(colour);
+        string colour = Path.Combine(map, ColourPack.ColourFolder);
+        if (patterns.AddPack(Path.Combine(map, ColourPack.DetailFolder)) == 0) throw new InvalidDataException("The map needs its detail tiles.");
         if (colours.AddPack(colour) == 0) throw new InvalidDataException("The map needs its distant colour tiles.");
         if (cover.AddPack(Path.Combine(map, "cover")) == 0 || water.AddPack(Path.Combine(map, "water")) == 0)
             throw new InvalidDataException("The map needs its baked cover and water packs.");
@@ -37,7 +37,7 @@ public static class DetailSelect
         if (width != ColourTable.AtlasWidth || height != ColourTable.AtlasHeight * Cover.Count)
             throw new InvalidDataException("The map's cover colours have the wrong size.");
         var tiles = patterns.AllTiles.Where(id => id.Level == Level).OrderBy(id => id.Parent.Y).ThenBy(id => id.Parent.X).ToArray();
-        if (tiles.Length == 0) throw new InvalidDataException("The colour pack has no level 8 pattern tiles.");
+        if (tiles.Length == 0) throw new InvalidDataException("The detail pack has no level 8 tiles.");
         var options = new ParallelOptions { MaxDegreeOfParallelism = threads };
         Result[] scores = previousScores == null
             ? Measure(tiles, patterns, colours, cover, water, atlas, options)
@@ -71,7 +71,7 @@ public static class DetailSelect
     private static Result[] Measure(TileId[] tiles, TerrainPackSet patterns, TerrainPackSet colours,
         TerrainPackSet cover, TerrainPackSet water, byte[] atlas, ParallelOptions options)
     {
-        Console.WriteLine($"Measuring {tiles.Length} packed level 8 tiles against the rendered fallback.");
+        Console.WriteLine($"Measuring {tiles.Length} level 8 detail tiles against the rendered fallback.");
         var scores = new Result[tiles.Length];
         int done = 0;
         Parallel.For(0, tiles.Length, options,
@@ -149,13 +149,11 @@ public static class DetailSelect
 
         public Result Measure(TileId id)
         {
-            string path = pattern.PathOf(id);
-            byte[] file = File.ReadAllBytes(path);
-            byte[] part = ColourPackTile.Part(file, ColourPackTile.HasPattern);
+            byte[] part = File.ReadAllBytes(pattern.PathOf(id));
             SurfaceTile fine = Decode(part);
             TileId parentId = Fallback(pattern, id.Parent), coverId = Fallback(cover, id, optional: true);
             TileId waterId = Fallback(water, id), colourId = Fallback(colour, id);
-            SurfaceTile parent = Load(_parents, parentId, () => ReadPart(pattern, parentId, ColourPackTile.HasPattern));
+            SurfaceTile parent = Load(_parents, parentId, () => Read(pattern, parentId));
             SurfaceTile ground = cover.Has(coverId) ? Load(_covers, coverId, () => cover.LoadSurface(coverId)) : null;
             SurfaceTile coast = Load(_waters, waterId, () => water.LoadSurface(waterId));
             SurfaceTile distant = null;
@@ -176,7 +174,7 @@ public static class DetailSelect
                             rgb = BlandSurvey.AtlasColour(atlas, kind, lat, lon);
                         else
                         {
-                            distant ??= Load(_colours, colourId, () => ReadPart(colour, colourId, ColourPackTile.HasColour));
+                            distant ??= Load(_colours, colourId, () => Read(colour, colourId));
                             rgb = (Distant(distant, 0, colourId, lat, lon), Distant(distant, 1, colourId, lat, lon), Distant(distant, 2, colourId, lat, lon));
                         }
                         // Average the four fine samples around the point. One isolated JPEG pixel
@@ -223,8 +221,7 @@ public static class DetailSelect
             return id;
         }
 
-        private static SurfaceTile ReadPart(TerrainPackSet pack, TileId id, byte half) =>
-            Decode(ColourPackTile.Part(File.ReadAllBytes(pack.PathOf(id)), half));
+        private static SurfaceTile Read(TerrainPackSet pack, TileId id) => Decode(File.ReadAllBytes(pack.PathOf(id)));
 
         private static SurfaceTile Decode(byte[] bytes) => SurfaceTile.Decode(bytes, jpeg => Jpeg.Decode(jpeg, out _, out _));
 

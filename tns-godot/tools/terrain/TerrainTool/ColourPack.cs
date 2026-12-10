@@ -11,89 +11,128 @@ using Tns.Core.Terrain;
 namespace Tns.Tools.Terrain;
 
 /// <summary>
-/// Joins a colour pack (.tnsc) and a detail pack (.tnsr) into one colour pack (.tnsg, see
-/// ColourPackTile), the fourth pack of the map next to heights, cover and water:
+/// Puts a baked map's distant colour and detail where the game reads them, as two packs beside
+/// heights, cover and water:
 ///
-///   terrain colourpack &lt;colour folder&gt; &lt;detail folder&gt; &lt;output folder&gt; [cover folder] [--level8-tiles selected.csv]
+///   terrain colourpack &lt;surface folder&gt; &lt;detail folder&gt; &lt;map folder&gt; [cover folder] [--level8-tiles selected.csv]
 ///
-/// A tile file is written wherever either pack has a tile, holding the halves that were baked
-/// there and nothing made up: each half keeps its own tile tree (listed in colour.idx and
-/// pattern.idx), and the game fills a missing half from that half's coarser tiles, as it would
-/// for two separate packs. cover_colours.png (the measured colour of each kind of ground) is
-/// copied in from the cover folder, so everything about how the land looks is in one folder.
+/// The map folder gets colour (the surface folder's .tnsc tiles, with cover_colours.png, the
+/// measured colour of each kind of ground, copied in from the cover folder) and detail (the
+/// detail folder's .tnsr tiles). Each keeps its own tile tree; the game fills a missing tile from
+/// that pack's coarser tiles. A colour folder holding .tnsc tiles is what makes the game draw a
+/// map as measured colour rather than the satellite map, whose distant colour is in surface.
 ///
-/// The new pack is made in a folder beside the output and only then put in its place, so a join
-/// that stops halfway leaves the old pack as it was.
+/// When the detail folder already is the map's detail folder it is left as it is. With
+/// --level8-tiles, the detail keeps every tile through level 7 and only the listed level 8 tiles,
+/// so it must be copied into another map folder.
+///
+/// Each new pack is made in a folder beside its place and only then put there, so a run that
+/// stops halfway leaves the old packs as they were.
 /// </summary>
 public static class ColourPack
 {
-    public static int Run(string colourFolder, string detailFolder, string output, string coverFolder, string level8Tiles = null)
+    /// <summary>The folders, in a map folder, of the distant colour and the detail.</summary>
+    public const string ColourFolder = "colour", DetailFolder = "detail";
+
+    public static int Run(string surfaceFolder, string detailFolder, string map, string coverFolder, string level8Tiles = null)
     {
         var timer = Stopwatch.StartNew();
-        var colourTiles = new HashSet<TileId>(PackIndex.Read(colourFolder, SurfaceTile.ColourExtension) ?? PackIndex.Scan(colourFolder, SurfaceTile.ColourExtension).ToList());
+        var colourTiles = new HashSet<TileId>(PackIndex.Read(surfaceFolder, SurfaceTile.ColourExtension) ?? PackIndex.Scan(surfaceFolder, SurfaceTile.ColourExtension).ToList());
         var detailTiles = new HashSet<TileId>(PackIndex.Read(detailFolder, SurfaceTile.DetailExtension) ?? PackIndex.Scan(detailFolder, SurfaceTile.DetailExtension).ToList());
-        if (colourTiles.Count == 0) throw new InvalidDataException($"No colour tiles in {colourFolder}.");
+        if (colourTiles.Count == 0) throw new InvalidDataException($"No colour tiles in {surfaceFolder}.");
         if (detailTiles.Count == 0) throw new InvalidDataException($"No detail tiles in {detailFolder}.");
+
+        map = Path.GetFullPath(map).TrimEnd('\\', '/');
+        string colourOutput = Path.Combine(map, ColourFolder), detailOutput = Path.Combine(map, DetailFolder);
+        if (SameFolder(surfaceFolder, colourOutput)) throw new ArgumentException($"The surface folder can't be the map's own {ColourFolder} folder.");
+        bool detailInPlace = SameFolder(detailFolder, detailOutput);
+        if (detailInPlace && level8Tiles != null)
+            throw new ArgumentException($"--level8-tiles leaves out detail tiles, so it needs another map folder than the one holding {detailFolder}.");
         if (level8Tiles != null) ApplyLevel8List(level8Tiles, detailTiles);
 
-        // The whole world starts from its two level 0 tiles; without them a half has nothing to
+        // The whole world starts from its two level 0 tiles; without them a pack has nothing to
         // fall back on away from its finer tiles. Fine for a mod, wrong for a base pack.
-        foreach (var (name, tiles) in new[] { ("colour", colourTiles), ("pattern", detailTiles) })
+        foreach (var (name, tiles) in new[] { ("colour", colourTiles), ("detail", detailTiles) })
         {
             if (!tiles.Contains(new TileId(0, 0, 0)) || !tiles.Contains(new TileId(0, 1, 0)))
                 Console.WriteLine($"  WARNING: the {name} pack lacks a level 0 tile; enough for a mod, not for a base map");
         }
 
-        string full = Path.GetFullPath(output).TrimEnd('\\', '/');
-        string staging = full + ".new", previous = full + ".old";
-        if (Directory.Exists(staging)) Directory.Delete(staging, true);
-        Directory.CreateDirectory(staging);
-
-        var all = colourTiles.Union(detailTiles).ToList();
-        long bytes = 0;
-        Parallel.ForEach(all, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, id =>
-        {
-            byte[] colour = colourTiles.Contains(id) ? File.ReadAllBytes(Path.Combine(colourFolder, id.PathWith(SurfaceTile.ColourExtension))) : null;
-            byte[] pattern = detailTiles.Contains(id) ? File.ReadAllBytes(Path.Combine(detailFolder, id.PathWith(SurfaceTile.DetailExtension))) : null;
-            byte[] file = ColourPackTile.Join(colour, pattern);
-            string path = Path.Combine(staging, id.PathWith(ColourPackTile.Extension));
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllBytes(path, file);
-            Interlocked.Add(ref bytes, file.Length);
-        });
-
-        PackIndex.Write(staging, ColourPackTile.Extension, all, PackIndex.FileName);
-        PackIndex.Write(staging, ColourPackTile.Extension, colourTiles, ColourPackTile.ColourIndex);
-        PackIndex.Write(staging, ColourPackTile.Extension, detailTiles, ColourPackTile.PatternIndex);
+        Directory.CreateDirectory(map);
+        string colourStaging = Copy(surfaceFolder, colourOutput, SurfaceTile.ColourExtension, colourTiles, out long colourBytes);
         if (coverFolder != null)
         {
             string atlas = Path.Combine(coverFolder, ColourTable.AtlasFileName);
-            if (File.Exists(atlas)) File.Copy(atlas, Path.Combine(staging, ColourTable.AtlasFileName), true);
+            if (File.Exists(atlas)) File.Copy(atlas, Path.Combine(colourStaging, ColourTable.AtlasFileName), true);
             else Console.WriteLine($"  WARNING: no {ColourTable.AtlasFileName} in {coverFolder}; the land cover will not be drawn");
         }
 
-        // Into place: the old pack aside, the new one in, then the old one gone. Folders that are
-        // not tile levels (the months' seasons and snow, made by terrain seasons and terrain snow)
-        // move across to the new pack first: they are not remade here.
-        if (Directory.Exists(previous)) Directory.Delete(previous, true);
-        if (Directory.Exists(full))
+        long detailBytes = 0;
+        string detailStaging = null;
+        if (detailInPlace) PackIndex.Write(detailOutput, SurfaceTile.DetailExtension, Sorted(detailTiles));
+        else detailStaging = Copy(detailFolder, detailOutput, SurfaceTile.DetailExtension, detailTiles, out detailBytes);
+
+        // Folders that are not tile levels (the months' seasons and snow, made by terrain seasons
+        // and terrain snow) move across from the old colour pack: they are not remade here.
+        PutInPlace(colourStaging, colourOutput, keepExtras: true);
+        if (detailStaging != null) PutInPlace(detailStaging, detailOutput, keepExtras: false);
+
+        Console.WriteLine($"Colour: {colourTiles.Count} tiles, {colourBytes / 1048576.0:F1} MB. " +
+                          $"Detail: {detailTiles.Count} tiles" + (detailInPlace ? " (left in place)" : $", {detailBytes / 1048576.0:F1} MB") +
+                          $". In {timer.Elapsed.TotalSeconds:F0} s");
+        return 0;
+    }
+
+    /// <summary>Tiles in level, x, y order, so the same pack always gets the same index file.</summary>
+    internal static List<TileId> Sorted(IEnumerable<TileId> tiles) =>
+        tiles.OrderBy(id => id.Level).ThenBy(id => id.X).ThenBy(id => id.Y).ToList();
+
+    private static bool SameFolder(string a, string b) =>
+        string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    /// <summary>Copies the tiles into a folder beside the output, with its index. Returns that folder.</summary>
+    private static string Copy(string from, string output, string extension, HashSet<TileId> tiles, out long bytes)
+    {
+        string staging = output + ".new";
+        if (Directory.Exists(staging)) Directory.Delete(staging, true);
+        Directory.CreateDirectory(staging);
+        long total = 0;
+        Parallel.ForEach(tiles, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, id =>
         {
-            foreach (string folder in Directory.EnumerateDirectories(full))
+            string path = Path.Combine(staging, id.PathWith(extension));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.Copy(Path.Combine(from, id.PathWith(extension)), path);
+            Interlocked.Add(ref total, new FileInfo(path).Length);
+        });
+
+        PackIndex.Write(staging, extension, Sorted(tiles));
+        bytes = total;
+        return staging;
+    }
+
+    /// <summary>The old pack aside, the new one in, then the old one gone.</summary>
+    private static void PutInPlace(string staging, string output, bool keepExtras)
+    {
+        string previous = output + ".old";
+        if (Directory.Exists(previous)) Directory.Delete(previous, true);
+        if (Directory.Exists(output))
+        {
+            if (keepExtras)
             {
-                string name = Path.GetFileName(folder);
-                if (int.TryParse(name, out _) || Directory.Exists(Path.Combine(staging, name))) continue;
-                Directory.Move(folder, Path.Combine(staging, name));
-                Console.WriteLine($"  kept {name}/ from the old pack");
+                foreach (string folder in Directory.EnumerateDirectories(output))
+                {
+                    string name = Path.GetFileName(folder);
+                    if (int.TryParse(name, out _) || Directory.Exists(Path.Combine(staging, name))) continue;
+                    Directory.Move(folder, Path.Combine(staging, name));
+                    Console.WriteLine($"  kept {name}/ from the old colour pack");
+                }
             }
 
-            Move(full, previous);
+            Move(output, previous);
         }
-        Move(staging, full);
+        Move(staging, output);
         if (Directory.Exists(previous)) Directory.Delete(previous, true);
-
-        Console.WriteLine($"Colour pack: {all.Count} tiles ({colourTiles.Count} with colour, {detailTiles.Count} with pattern), " +
-                          $"{bytes / 1048576.0:F1} MB, in {timer.Elapsed.TotalSeconds:F0} s");
-        return 0;
     }
 
     private static void ApplyLevel8List(string path, HashSet<TileId> detailTiles)
@@ -132,13 +171,13 @@ public static class ColourPack
         if (!header) throw new InvalidDataException($"{path} needs a level,x,y header.");
 
         int removed = detailTiles.RemoveWhere(id => id.Level >= selectedLevel && !selected.Contains(id));
-        if (detailTiles.Count == 0) throw new InvalidDataException("The level 8 list leaves no pattern tiles in the pack.");
-        Console.WriteLine($"  Kept {selected.Count} selected level {selectedLevel} patterns, omitted {removed} patterns at level {selectedLevel} or higher.");
+        if (detailTiles.Count == 0) throw new InvalidDataException("The level 8 list leaves no detail tiles in the pack.");
+        Console.WriteLine($"  Kept {selected.Count} selected level {selectedLevel} detail tiles, omitted {removed} at level {selectedLevel} or higher.");
     }
 
     // A folder of just-written files can be held for a moment (a virus scanner or the search
     // indexer reading them), and Windows then refuses to rename it: try again for a while.
-    private static void Move(string from, string to)
+    internal static void Move(string from, string to)
     {
         for (int attempt = 1; ; attempt++)
         {

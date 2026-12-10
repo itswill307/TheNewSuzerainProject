@@ -13,7 +13,7 @@
   // --pattern): the 5.6 km colour times the 1 km albedo's light and dark. It goes to level 6
   // (1.2 km), about as sharp as the 1 km albedo really is, everywhere, open ground included; finer,
   // it would only divide a smooth colour by the land cover's sharper pattern. No Blue Marble.
-  // After the bake, terrain colourpack joins the surface and detail packs into the colour pack.
+  // After the bake, terrain colourpack puts the surface pack in place as the map's colour pack.
   // detailImagesEverywhere: without it, openSquares below would keep the sharper picture to its
   // own squares and below level 6, which is never, and every tile would get the 5.6 km colour.
   "detailImages": "../../../../terrain-derived/brdf_climatology/pattern_1km",

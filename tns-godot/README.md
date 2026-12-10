@@ -28,10 +28,17 @@ Download the map you want to install from GitHub Releases. Each ZIP contains its
 
 - **Selective Sentinel-2.** Download `cover.zip`, `ground.zip`, `terrain.zip` and `water.zip`
   from the [Selective Sentinel-2 release](https://github.com/itswill307/TheNewSuzerainProject/releases/tag/sentinel2-selective-2026-12-06),
-  and `colour.zip` from the [seam fix release](https://github.com/itswill307/TheNewSuzerainProject/releases/tag/sentinel2-selective-2026-12-08).
-  Extract them into `tns-godot/data/sentinel2_selective_level8`. The seam fix release's colour pack
-  removes the straight light and dark lines along the Sentinel-2 orbit tracks; the earlier release's
-  `colour.zip` is the same map with those lines left in.
+  and `colour.zip` and `detail.zip` from the [seam fix release](https://github.com/itswill307/TheNewSuzerainProject/releases/tag/sentinel2-selective-2026-12-08).
+  Extract them into `tns-godot/data/sentinel2_selective_level8`. The seam fix release's packs
+  remove the straight light and dark lines along the Sentinel-2 orbit tracks; the earlier release's
+  `colour.zip` and `detail.zip` are the same map with those lines left in.
+
+  A `colour.zip` downloaded before 9 December 2026 holds the distant colour and the detail joined
+  in one pack (`.tnsg`), which the game no longer reads. Download the new pair, or split the old
+  pack once (needs the .NET 10 SDK; the joined pack is kept as `colour.joined`):
+  ```
+  dotnet run --project tools/terrain/TerrainTool -c Release -- splitcolour data/sentinel2_selective_level8
+  ```
 - **Satellite comparison.** Download `terrain.zip`, `cover.zip`, `water.zip`, `surface.zip`,
   `detail.zip` and `ground.zip` from the newest `terrain-<date>` release. Extract them into
   `tns-godot/data/base`. [Base terrain release](https://github.com/itswill307/TheNewSuzerainProject/releases/tag/terrain-2026-11-24)
@@ -53,8 +60,9 @@ See [Sentinel-2 Detail on the Modern Map](docs/sentinel2_detail.md) for the sour
 The B key switches to a folder with the same name as the map's folder plus `_before`. To compare
 the seam-fixed map with the one before the fix:
 
-1. Extract the earlier release's `colour.zip` (sentinel2-selective-2026-12-06) into
-   `tns-godot/data/sentinel2_selective_level8_before`.
+1. Extract the earlier release's `colour.zip` and `detail.zip` (sentinel2-selective-2026-12-06)
+   into `tns-godot/data/sentinel2_selective_level8_before`. The seam fix changed both packs, so
+   both are real copies.
 2. Link the packs that didn't change. On a Mac or Linux:
    ```sh
    cd tns-godot/data/sentinel2_selective_level8_before
@@ -277,8 +285,8 @@ The **F3** readout shows the active map. This control is for testing.
 
 Press **B** to switch the map on screen to its earlier copy and back, to see what a new bake changed.
 The earlier copy is the folder beside the map with `_before` added to its name: `terrain-bakes/modern_timeless_before`
-holds the modern timeless map as it was before the Sentinel-2 detail. Only its colour pack needs to
-be a real copy; its other folders can be links to the map's own. The F3 readout names the map on
+holds the modern timeless map as it was before the Sentinel-2 detail. Only the packs the change
+touched (there, the detail pack) need to be real copies; the other folders can be links to the map's own. The F3 readout names the map on
 screen. Comparison bakes are left out of git. For captures, `--before` switches before the
 views are taken.
 

@@ -498,7 +498,7 @@ Each zip has to stay under 2 GB; the biggest, `terrain`, is about 1.2 GB.
 - **The sharper colour picture:** `download_bluemarble500.ps1` fetches the 500 m Blue Marble
   (351 MB) and splits it into GeoTIFFs for `detailImages`. Again, you only need it for baking.
 - **The timeless colour:** `download_brdf_climatology.ps1` fetches ECMWF's albedo climatology,
-  1.2 GB; see "The timeless colour picture and the four-pack map" below.
+  1.2 GB; see "The timeless colour picture and the measured-colour map" below.
 - **Ground texture samples:** see "Close-up ground textures" below.
 
 To reproduce the base pack, point the ETOPO source in `recipes/base_earth.json` at your files. If
@@ -629,7 +629,7 @@ differences like these level by level.
 WorldCover leaves out Antarctica, so there the land and coast come from the elevation instead, and
 the coastline is softer.
 
-## The timeless colour picture and the four-pack map
+## The timeless colour picture and the measured-colour map
 
 The game starts in January 1946 and runs for decades, so the map shouldn't be stuck in Blue
 Marble's July. The plan is a timeless base first, a typical year without snow, with the seasons
@@ -638,10 +638,10 @@ climatology (version 2.0): NASA MODIS measurements of every month of 2017 to 202
 snow taken out and gaps filled. It's 5.6 km a pixel, measured in the same years as WorldCover, has
 real values all the way to the poles, and has no clouds or satellite seams.
 
-The map it feeds has four packs instead of five: heights, land cover, water, and one colour pack
-that holds both the distant colour and the light and dark pattern (`.tnsg`, `ColourPackTile.cs`),
-with the measured colour of each kind of ground (`cover_colours.png`) beside it. No colours are
-picked by hand: every colour is measured from the picture.
+The map it feeds has five packs, like the satellite map: heights, land cover, water, the distant
+colour (`colour`, `.tnsc`) and the light and dark detail (`detail`, `.tnsr`). The colour pack also
+holds the measured colour of each kind of ground (`cover_colours.png`) and the seasons and snow.
+No colours are picked by hand: every colour is measured from the picture.
 
 ```
 powershell -File download_brdf_climatology.ps1
@@ -650,10 +650,10 @@ powershell -File prepare_brdf_climatology.ps1 -Pattern
 terrain timeless recipes/timeless.json --months
 terrain timeless recipes/timeless.json --pattern
 terrain surface recipes/modern_timeless.json --recolour
-terrain colourpack ../../../terrain-bakes/modern_timeless/surface ../../../terrain-bakes/modern_timeless/detail ../../../terrain-bakes/modern_timeless/colour ../../../terrain-bakes/modern_timeless/cover
+terrain colourpack ../../../terrain-bakes/modern_timeless/surface ../../../terrain-bakes/modern_timeless/detail ../../../terrain-bakes/modern_timeless ../../../terrain-bakes/modern_timeless/cover
 ```
 
-To assemble a second colour pack with picked level 8 detail, give `terrain colourpack` a separate output folder and add `--level8-tiles <selected.csv>` from `terrain detailselect`. The list starts with `level,x,y` and may include the detector's scoring columns. The pack keeps every colour tile, every pattern through level 7, and the listed level 8 patterns. A listed tile must exist in the input detail pack.
+To assemble a second map with picked level 8 detail, give `terrain colourpack` a separate map folder and add `--level8-tiles <selected.csv>` from `terrain detailselect`. The list starts with `level,x,y` and may include the detector's scoring columns. The map's detail pack keeps every detail tile through level 7 and the listed level 8 tiles; its colour pack keeps every colour tile. A listed tile must exist in the input detail pack.
 
 1. **`download_brdf_climatology.ps1`** fetches the red, green and blue bands (MODIS bands 1, 4
    and 3) of every month, with a quality file for each, into `terrain-sources/brdf_climatology`:
@@ -691,21 +691,26 @@ To assemble a second colour pack with picked level 8 detail, give `terrain colou
    everywhere, steep ground included: the fading on slopes that hid Blue Marble's shadows
    (`detailSlopeStart`) is off, since the albedo has none and fading would only remove the
    mountains' own light and dark.
-6. **`terrain colourpack`** joins the surface and detail packs into the colour pack, `colour`,
-   and copies `cover_colours.png` in beside it. A tile file holds only the halves that were baked
-   for it: each half keeps its own tile tree, listed in `colour.idx` and `pattern.idx` beside
-   `tiles.idx`, and the game fills a missing half from that half's coarser tiles, as it would for
-   two separate packs. The pack is no bigger than the two it came from (12 bytes a tile). It is
-   built in a folder beside the output and only then swapped in, so a join that stops halfway
+6. **`terrain colourpack`** puts the bake's distant colour into the map folder as its `colour`
+   pack and copies `cover_colours.png` in beside it. The map's `detail` pack is the bake's own
+   detail folder, left where it is, or a copy of it when the map folder is elsewhere (as with
+   `--level8-tiles`). Each pack keeps its own tile tree and the game fills a missing tile from that
+   pack's coarser tiles, so a rebake, a fix or a mod touches only the pack that changed. A new pack
+   is built in a folder beside its place and only then swapped in, so a run that stops halfway
    leaves the old pack alone.
 
-**In the game,** a data folder with a `colour` pack is drawn as the four-pack map ("Measured
-colour (four packs)"); the `surface` and `detail` packs are not needed with it. The base map alone
-decides this: a mod's colour pack tiles never switch a five-pack base over. Far away the game
-shows the distant colour times the pattern; up close it draws the land cover kind by kind, each
-kind in its measured colour, times the same pattern, so zooming sharpens the map without changing
-its colours. Run it with `-- --data-base=../terrain-bakes/modern_timeless`; `--authored-surface` still picks
-the hand-painted 1946 pack instead.
+Until December 2026 the two were joined into one colour pack of `.tnsg` files, each holding both
+halves. The game no longer reads those. `terrain splitcolour <map folder>` splits one from an
+older release into `colour` and `detail`, byte for byte, and keeps the joined pack as
+`colour.joined` until you delete it.
+
+**In the game,** a data folder whose `colour` pack holds `.tnsc` tiles is drawn as the
+measured-colour map ("Measured colour (five packs)"); the satellite map's `surface` pack is not
+needed with it. The base map alone decides this: a mod's colour tiles never switch a satellite base
+over. Far away the game shows the distant colour times the detail; up close it draws the land cover
+kind by kind, each kind in its measured colour, times the same detail, so zooming sharpens the map
+without changing its colours. Run it with `-- --data-base=../terrain-bakes/modern_timeless`;
+`--authored-surface` still picks the hand-painted 1946 pack instead.
 
 **The tone curve** turns reflectance into the picture's colours. It's kept in
 `tools/terrain/timeless_tone.csv`, a small table of reflectance and red, green and blue that can be

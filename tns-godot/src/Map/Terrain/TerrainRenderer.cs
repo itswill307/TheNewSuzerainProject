@@ -55,8 +55,15 @@ public partial class TerrainRenderer : Node3D
     [Export] public bool AuthoredSurface;
     private string _authoredFolder;
 
-    /// <summary>The four-pack map's colour pack folder (ColourPackTile): distant colour and pattern in one pack.</summary>
-    private const string ColourPackFolder = "colour";
+    /// <summary>
+    /// The measured-colour map's distant colour folder (.tnsc tiles, with cover_colours.png and the
+    /// seasons and snow beside them). Its detail is in the detail folder, as on the satellite map,
+    /// whose distant colour is in surface instead.
+    /// </summary>
+    private const string MeasuredColourFolder = "colour";
+
+    /// <summary>The index only the old joined colour pack (.tnsg, no longer read) had.</summary>
+    private const string JoinedColourIndex = "pattern.idx";
     private string _surfaceFolder;
     /// <summary>
     /// Most tiles of each kind sent to the graphics card in one frame, and the time all kinds
@@ -205,26 +212,14 @@ public partial class TerrainRenderer : Node3D
         Cover.Optional = true;
         Water = AddLayer("water", "water", SurfaceTile.WaterExtension, WaterLayers, Image.Format.R8,
             TerrainTileFormats.DecodeWater, TerrainTileFormats.BlankWater, "water_window", "water_tiles");
-        // The four-pack map: one colour pack (ColourPackTile) holding the distant colour and the
-        // pattern, with the measured colour of each kind beside it. Used when the data has one.
-        // The base map alone decides which kind it is: a mod's colour pack tiles never switch a
-        // five-pack base over. Each half has its own tile tree (colour.idx, pattern.idx).
-        Layer colour, detail;
-        if (!_baseAuthoredSurface && BaseHasPack(ColourPackFolder, ColourPackTile.Extension))
-        {
-            surfaceFolder = ColourPackFolder;
-            colour = CreateColourLayer(FindPacks(ColourPackFolder, ColourPackTile.Extension, "colour",
-                ColourPackTile.ColourIndex, ColourPackTile.HasColour), decode: TerrainTileFormats.DecodePackColour);
-            detail = CreateDetailLayer(FindPacks(ColourPackFolder, ColourPackTile.Extension, "pattern",
-                ColourPackTile.PatternIndex, ColourPackTile.HasPattern), TerrainTileFormats.DecodePackPattern);
-        }
-        else
-        {
-            colour = CreateColourLayer(FindPacks(surfaceFolder, SurfaceTile.ColourExtension, "colour"));
-            detail = _baseAuthoredSurface ? null : CreateDetailLayer(FindPacks("detail", SurfaceTile.DetailExtension, "detail"));
-        }
+        // The measured-colour map: the distant colour in colour, with the measured colour of each
+        // kind beside it, and the detail in its own pack. Used when the data has one. The base map
+        // alone decides which kind it is: a mod's colour tiles never switch a satellite base over.
+        if (!_baseAuthoredSurface && BaseHasPack(MeasuredColourFolder, SurfaceTile.ColourExtension)) surfaceFolder = MeasuredColourFolder;
+        Layer colour = CreateColourLayer(FindPacks(surfaceFolder, SurfaceTile.ColourExtension, "colour"));
+        Layer detail = _baseAuthoredSurface ? null : CreateDetailLayer(FindPacks("detail", SurfaceTile.DetailExtension, "detail"));
 
-        var (atlas, materials) = LoadCoverColours(_baseAuthoredSurface, surfaceFolder == ColourPackFolder ? colour.Packs : null, colour.Packs);
+        var (atlas, materials) = LoadCoverColours(_baseAuthoredSurface, surfaceFolder == MeasuredColourFolder ? colour.Packs : null, colour.Packs);
         SetSurface(surfaceFolder, colour, detail, atlas, materials);
         LoadGroundTextures();
 
@@ -250,7 +245,7 @@ public partial class TerrainRenderer : Node3D
         "surface-authored-first-pass" => "Authored terrain (first pass)",
         "surface-authored-materials" => "Authored terrain (materials pass)",
         "surface-authored" => "Authored terrain (four packs)",
-        ColourPackFolder => "Measured colour (four packs)",
+        MeasuredColourFolder => "Measured colour (five packs)",
         _ => "Satellite terrain (five packs)",
     };
 
@@ -262,7 +257,7 @@ public partial class TerrainRenderer : Node3D
         string other = args.LastOrDefault(arg => arg.StartsWith("--other-map="))?["--other-map=".Length..];
         string global = Path.Combine(data, "sentinel2_global_level8");
         string selective = Path.Combine(data, "sentinel2_selective_level8");
-        if (other == null && baseOverride == null && File.Exists(Path.Combine(selective, ColourPackFolder, ColourPackTile.PatternIndex)))
+        if (other == null && baseOverride == null && Directory.Exists(Path.Combine(selective, MeasuredColourFolder)))
         {
             var selected = (selective, "Sentinel-2, selective level 8");
             if (Directory.Exists(global))
@@ -301,7 +296,7 @@ public partial class TerrainRenderer : Node3D
 
     /// <summary>
     /// Cycle the comparison maps, keeping the camera and the
-    /// heights: colour, pattern or detail, land cover and water all come from the map switched to.
+    /// heights: colour, detail, land cover and water all come from the map switched to.
     /// </summary>
     public string ToggleSurface(bool backward = false)
     {
@@ -329,23 +324,15 @@ public partial class TerrainRenderer : Node3D
     private string ShowMap(string folder, string name, int mapIndex, bool before)
     {
         bool authored = mapIndex == 0 && !before && _baseAuthoredSurface;
-        bool four;
+        bool measured;
         string surfaceFolder;
         TerrainPackSet colourPacks, detailPacks, coverPacks, waterPacks;
         try
         {
-            four = !authored && BaseHasPack(ColourPackFolder, ColourPackTile.Extension, folder);
-            surfaceFolder = four ? ColourPackFolder : authored ? _authoredFolder : "surface";
-            if (four)
-            {
-                colourPacks = FindPacks(ColourPackFolder, ColourPackTile.Extension, "colour", ColourPackTile.ColourIndex, ColourPackTile.HasColour, folder);
-                detailPacks = FindPacks(ColourPackFolder, ColourPackTile.Extension, "pattern", ColourPackTile.PatternIndex, ColourPackTile.HasPattern, folder);
-            }
-            else
-            {
-                colourPacks = FindPacks(surfaceFolder, SurfaceTile.ColourExtension, "colour", baseFolder: folder);
-                detailPacks = authored ? null : FindPacks("detail", SurfaceTile.DetailExtension, "detail", baseFolder: folder);
-            }
+            measured = !authored && BaseHasPack(MeasuredColourFolder, SurfaceTile.ColourExtension, folder);
+            surfaceFolder = measured ? MeasuredColourFolder : authored ? _authoredFolder : "surface";
+            colourPacks = FindPacks(surfaceFolder, SurfaceTile.ColourExtension, "colour", baseFolder: folder);
+            detailPacks = authored ? null : FindPacks("detail", SurfaceTile.DetailExtension, "detail", baseFolder: folder);
 
             coverPacks = FindPacks("cover", SurfaceTile.CoverExtension, "cover", baseFolder: folder);
             waterPacks = FindPacks("water", SurfaceTile.WaterExtension, "water", baseFolder: folder);
@@ -356,12 +343,14 @@ public partial class TerrainRenderer : Node3D
             return $"{name} unavailable. Its terrain packs could not be read.";
         }
         if (colourPacks.TileCount == 0 || detailPacks?.TileCount == 0 || waterPacks.TileCount == 0)
-            return $"{name} unavailable. Install its terrain packs first.";
+            return HasJoinedColourPack(folder)
+                ? $"{name} unavailable. Its colour pack is the old joined kind; split it with terrain splitcolour."
+                : $"{name} unavailable. Install its terrain packs first.";
 
         // Prepare the coarse tiles before replacing any live samples. Old workers can finish
         // decoding into their retired caches, which are no longer uploaded by Refresh.
-        var colour = CreateColourLayer(colourPacks, Colour.Cache.Texture, four ? TerrainTileFormats.DecodePackColour : null);
-        var detail = detailPacks == null ? null : CreateDetailLayer(detailPacks, four ? TerrainTileFormats.DecodePackPattern : null);
+        var colour = CreateColourLayer(colourPacks, Colour.Cache.Texture);
+        var detail = detailPacks == null ? null : CreateDetailLayer(detailPacks);
         var cover = new Layer
         {
             Name = "cover", Uniform = "cover_window", Optional = true,
@@ -385,7 +374,7 @@ public partial class TerrainRenderer : Node3D
             return $"{name} unavailable. Its coarse terrain tiles could not be loaded.";
         }
 
-        var (atlas, materials) = LoadCoverColours(authored, four ? colourPacks : null, colourPacks, coverPacks);
+        var (atlas, materials) = LoadCoverColours(authored, measured ? colourPacks : null, colourPacks, coverPacks);
         if (atlas == null)
         {
             detail?.Cache.Texture.Dispose();
@@ -412,17 +401,17 @@ public partial class TerrainRenderer : Node3D
         tiles.Any(tile => tile.Id == new TileId(0, 0, 0) && tile.Pixels != null) &&
         tiles.Any(tile => tile.Id == new TileId(0, 1, 0) && tile.Pixels != null);
 
-    private Layer CreateColourLayer(TerrainPackSet packs, Texture2DArray texture = null, Func<byte[], byte[]> decode = null) => new()
+    private Layer CreateColourLayer(TerrainPackSet packs, Texture2DArray texture = null) => new()
     {
         Name = "colour", Uniform = "colour_window",
-        Cache = new TerrainTileCache(packs, ColourLayers, Image.Format.Rgba8, decode ?? TerrainTileFormats.DecodeColour,
+        Cache = new TerrainTileCache(packs, ColourLayers, Image.Format.Rgba8, TerrainTileFormats.DecodeColour,
             TerrainTileFormats.BlankColour, TerrainTileFormats.Texels, texture),
     };
 
-    private Layer CreateDetailLayer(TerrainPackSet packs, Func<byte[], byte[]> decode = null) => new()
+    private Layer CreateDetailLayer(TerrainPackSet packs) => new()
     {
         Name = "detail", Uniform = "detail_window",
-        Cache = new TerrainTileCache(packs, DetailLayers, Image.Format.Rgba8, decode ?? TerrainTileFormats.DecodeDetail,
+        Cache = new TerrainTileCache(packs, DetailLayers, Image.Format.Rgba8, TerrainTileFormats.DecodeDetail,
             TerrainTileFormats.BlankDetail, TerrainTileFormats.Texels),
     };
 
@@ -436,7 +425,7 @@ public partial class TerrainRenderer : Node3D
         _layers.Insert(2, Colour);
         if (Detail != null) _layers.Add(Detail);
         _surfaceFolder = folder;
-        AuthoredSurface = folder != "surface" && folder != ColourPackFolder;
+        AuthoredSurface = folder != "surface" && folder != MeasuredColourFolder;
 
         BindSurfaceTexture("colour_tiles", Colour.Cache.Texture);
         BindSurfaceTexture("detail_tiles", Detail?.Cache.Texture ?? Colour.Cache.Texture);
@@ -525,10 +514,10 @@ public partial class TerrainRenderer : Node3D
         _seasonSnow = false;
         _seasonShown = false;
         if (first == 0) return null;
-        if (_surfaceFolder != ColourPackFolder) return "Months need a colour-pack map (the timeless map)";
+        if (_surfaceFolder != MeasuredColourFolder) return "Months need a measured-colour map (the timeless map)";
         string[] args = OS.GetCmdlineUserArgs();
         string name = args.FirstOrDefault(a => a.StartsWith("--seasons="))?["--seasons=".Length..] ?? "seasons";
-        string folder = Path.Combine(_groundFolder ?? BaseFolder, ColourPackFolder, name);
+        string folder = Path.Combine(_groundFolder ?? BaseFolder, MeasuredColourFolder, name);
         bool place = args.Contains("--season-place");
         string KindPath(int month) => Path.Combine(folder, place ? "kind_neutral.png" : $"kind_{month:00}.png");
         string FarPath(int month) => Path.Combine(folder, $"{(place ? "place" : "far")}_{month:00}.png");
@@ -574,7 +563,7 @@ public partial class TerrainRenderer : Node3D
 
         // Snow (terrain snow), from colour/snow beside the seasons folder, unless --no-snow: the share of the
         // ground under snow each month, and once for all months how much of it shows from above.
-        string snowFolder = Path.Combine(_groundFolder ?? BaseFolder, ColourPackFolder, "snow");
+        string snowFolder = Path.Combine(_groundFolder ?? BaseFolder, MeasuredColourFolder, "snow");
         string SnowPath(int month) => Path.Combine(snowFolder, $"snow_{month:00}.png");
         string visibilityPath = Path.Combine(snowFolder, "snow_visibility.png");
         string kindsPath = Path.Combine(snowFolder, "visibility.txt");
@@ -652,10 +641,13 @@ public partial class TerrainRenderer : Node3D
         {
             "heights" => "terrain", "colour" => _surfaceFolder, _ => n,
         }));
-        string message =
-            $"Terrain data is missing: no {string.Join(", ", MissingPacks)} tiles were found.\n" +
-            $"The game needs these folders in data/base: {folders}.\n" +
-            "Bake them with tools/terrain (see docs/terrain.md), or copy them from a build of the game.";
+        string message = HasJoinedColourPack(BaseFolder)
+            ? $"The colour pack in {Path.Combine(BaseFolder, MeasuredColourFolder)} is the old joined kind (.tnsg),\n" +
+              "which this game no longer reads. Split it into its colour and detail packs with\n" +
+              "terrain splitcolour (tools/terrain), or install the colour and detail packs of a newer release."
+            : $"Terrain data is missing: no {string.Join(", ", MissingPacks)} tiles were found.\n" +
+              $"The game needs these folders in data/base: {folders}.\n" +
+              "Bake them with tools/terrain (see docs/terrain.md), or copy them from a build of the game.";
         GD.PushError(message);
         var layer = new CanvasLayer { Layer = 100 };
         var label = new Label
@@ -681,7 +673,7 @@ public partial class TerrainRenderer : Node3D
     private (Texture2DArray Atlas, ImageTexture Materials) LoadCoverColours(bool authored, TerrainPackSet colourPack, TerrainPackSet colours, TerrainPackSet coverPacks = null)
     {
         const int width = 720, height = 360, kinds = 11;
-        // The four-pack map keeps the kinds' colours in its colour pack; the five-pack one, beside the land cover.
+        // The measured-colour map keeps the kinds' colours in its colour pack; the satellite one, beside the land cover.
         var roots = authored ? colours.Roots : colourPack != null ? colourPack.Roots : (coverPacks ?? Cover.Packs).Roots;
         for (int i = roots.Count - 1; i >= 0; i--)
         {
@@ -917,10 +909,15 @@ public partial class TerrainRenderer : Node3D
         return PackIndex.Read(pack, extension)?.Count > 0 || PackIndex.Scan(pack, extension).Any();
     }
 
-    private TerrainPackSet FindPacks(string folder, string extension, string kind, string indexName = null, byte colourPackHalf = 0, string baseFolder = null)
+    /// <summary>True if a map folder still has the old joined colour pack, which the game no longer reads.</summary>
+    private static bool HasJoinedColourPack(string mapFolder) =>
+        File.Exists(Path.Combine(mapFolder, MeasuredColourFolder, JoinedColourIndex))
+        && PackIndex.Read(Path.Combine(mapFolder, MeasuredColourFolder), SurfaceTile.ColourExtension) == null;
+
+    private TerrainPackSet FindPacks(string folder, string extension, string kind, string baseFolder = null)
     {
         string root = GameRoot;
-        var packs = new TerrainPackSet(extension, indexName, colourPackHalf);
+        var packs = new TerrainPackSet(extension);
         int baseTiles = packs.AddPack(Path.Combine(baseFolder ?? BaseFolder, folder));
         GD.Print($"Terrain: base {kind} pack has {baseTiles} tiles" + (packs.LastFromIndex ? ", from its index." : ", found by listing its folders (no index)."));
 
@@ -934,7 +931,7 @@ public partial class TerrainRenderer : Node3D
                 // A full authored bake chose its own sparse tile tree. Inheriting a finer tile
                 // dropped by this palette would put the old colours back when zooming in.
                 bool fullPalette = folder == "surface-authored" && File.Exists(Path.Combine(pack, "palette.json"));
-                var target = fullPalette ? new TerrainPackSet(extension, indexName, colourPackHalf) : packs;
+                var target = fullPalette ? new TerrainPackSet(extension) : packs;
                 int tiles = target.AddPack(pack, hidesFinerBelow: !fullPalette);
                 if (fullPalette)
                 {

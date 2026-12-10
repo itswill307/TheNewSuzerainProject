@@ -40,7 +40,7 @@ A level-8 tile (and its parent chain) is kept only if more than `100 km²` of th
 
 ### 3. Final Assembly and Runtime Overlays
 
-In the final packaging step, the distant surface colour pack and the baked detail pack are merged into the shipped colour pack, alongside the land-cover, water, terrain height, close-up ground texture, and seasonal/snow overlay folders. At runtime, Godot renders the snow-free base with close-up ground textures and layers monthly colour shifts and seasonal snow on top.
+In the final packaging step, the distant surface colour is shipped as the colour pack and the baked detail as its own detail pack, alongside the land-cover, water, terrain height, close-up ground texture, and seasonal/snow overlay folders. At runtime, Godot renders the snow-free base with close-up ground textures and layers monthly colour shifts and seasonal snow on top.
 
 The resulting standalone selective map occupies `2.59 GB` on disk (`12,474` level-8 tiles using `192.43 MB` of stored detail, plus `13,501` level 0–7 tiles). Because the selective rule reads the ground-texture folder and land cover directly, adding a new ground texture or editing land cover automatically shifts where level 8 is kept on the next bake.
 
@@ -67,7 +67,7 @@ Two adjustments were needed:
 
 ### 3. Taming Level 8 Storage (Four Paths Explored)
 
-Baking level 8 everywhere produced `33,514` level-8 tiles (`659.31 MB` of level-8 detail alone; `887 MB` total detail pack, pushing the shipped colour pack from `375 MB` to ~`1 GB`). Four ways to cut that cost were tested:
+Baking level 8 everywhere produced `33,514` level-8 tiles (`659.31 MB` of level-8 detail alone; `887 MB` total detail pack, pushing the shipped colour and detail packs from `375 MB` to ~`1 GB` together). Four ways to cut that cost were tested:
 
 | Approach | Level-8 tiles | Stored level-8 detail | Outcome |
 | --- | ---: | ---: | --- |

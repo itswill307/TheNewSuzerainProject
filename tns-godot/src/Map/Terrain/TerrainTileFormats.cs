@@ -151,14 +151,6 @@ public static class TerrainTileFormats
         return ToColourSamples(rgba);
     }
 
-    /// <summary>The distant colour half of a colour pack tile (ColourPackTile), as DecodeColour.</summary>
-    public static byte[] DecodePackColour(byte[] file) => DecodeColour(ColourPackTile.Part(file, ColourPackTile.HasColour)
-        ?? throw new System.IO.InvalidDataException("This colour pack tile has no colour half."));
-
-    /// <summary>The pattern half of a colour pack tile (ColourPackTile), as DecodeDetail.</summary>
-    public static byte[] DecodePackPattern(byte[] file) => DecodeDetail(ColourPackTile.Part(file, ColourPackTile.HasPattern)
-        ?? throw new System.IO.InvalidDataException("This colour pack tile has no pattern half."));
-
     /// <summary>A multiplier of 1 everywhere, for before anything is loaded.</summary>
     public static byte[] BlankDetail
     {

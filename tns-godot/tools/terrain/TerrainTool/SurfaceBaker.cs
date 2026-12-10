@@ -341,7 +341,7 @@ public sealed class SurfaceBaker
     /// <summary>
     /// Update mode: a tile outside the boxes, as the packs already hold it. The boxes are whole
     /// tiles of PackUpdate.SnapLevel, so this is only asked for at that level or coarser, where
-    /// the colour pack is complete.
+    /// the colour and detail packs are complete.
     /// </summary>
     private Built FromPack(TileId id)
     {

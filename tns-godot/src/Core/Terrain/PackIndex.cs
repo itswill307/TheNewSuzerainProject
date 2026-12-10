@@ -33,13 +33,10 @@ public static class PackIndex
     }
 
     /// <summary>Lists a pack's tiles from its folders and saves the index. Returns how many tiles it lists.</summary>
-    public static int Write(string pack, string extension) => Write(pack, extension, new List<TileId>(Scan(pack, extension)), FileName);
+    public static int Write(string pack, string extension) => Write(pack, extension, new List<TileId>(Scan(pack, extension)));
 
-    /// <summary>
-    /// Saves a list of tiles under another name in the pack folder, such as the colour pack's
-    /// colour.idx and pattern.idx (the tiles holding each half). Returns how many it lists.
-    /// </summary>
-    public static int Write(string pack, string extension, IReadOnlyCollection<TileId> tiles, string fileName)
+    /// <summary>Saves the index of a pack whose tiles are already known. Returns how many it lists.</summary>
+    public static int Write(string pack, string extension, IReadOnlyCollection<TileId> tiles)
     {
         using var stream = new MemoryStream(16 + tiles.Count * 9);
         stream.Write("TNSI"u8);
@@ -58,16 +55,16 @@ public static class PackIndex
         }
 
         // Written beside the pack and moved into place, so a reader never sees half a file.
-        string path = Path.Combine(pack, fileName), part = path + ".part";
+        string path = PathIn(pack), part = path + ".part";
         File.WriteAllBytes(part, stream.ToArray());
         File.Move(part, path, overwrite: true);
         return tiles.Count;
     }
 
     /// <summary>The tiles a pack's index lists, or null if it has none (or one for other tiles).</summary>
-    public static List<TileId> Read(string pack, string extension, string fileName = FileName)
+    public static List<TileId> Read(string pack, string extension)
     {
-        string path = Path.Combine(pack, fileName);
+        string path = PathIn(pack);
         if (!File.Exists(path)) return null;
         byte[] data = File.ReadAllBytes(path);
         if (data.Length < 10 || !data.AsSpan(0, 4).SequenceEqual("TNSI"u8) || data[4] != Version) return null;

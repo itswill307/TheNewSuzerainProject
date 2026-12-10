@@ -74,7 +74,7 @@ public static class CoverEdit
         Console.WriteLine("Paint with these values (one byte a pixel, no blending):");
         foreach (var (code, kind) in Codes) Console.WriteLine($"  {code,3}  {kind}");
         Console.WriteLine($"Then bake the area again: terrain surface <recipe> --update {F(west)},{F(south)},{F(east)},{F(north)}");
-        Console.WriteLine("and join the colour pack: terrain colourpack <surface> <detail> <colour> <cover>");
+        Console.WriteLine("and update the map's colour and detail packs: terrain colourpack <surface> <detail> <map folder> <cover>");
         return 0;
     }
 

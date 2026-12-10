@@ -43,10 +43,15 @@ public static class Program
               --pattern instead makes the sharper picture for detailImages: timeless.png times
               the light and dark of the 1 km albedo (the recipe's "pattern" folder).
 
-          terrain colourpack <colour folder> <detail folder> <output folder> [cover folder] [--level8-tiles selected.csv]
-              Join a colour pack and a detail pack into one colour pack (.tnsg), with the cover
-              folder's cover_colours.png: the fourth pack, next to heights, cover and water.
-              With --level8-tiles, keep all patterns through level 7 and the listed level 8 patterns.
+          terrain colourpack <surface folder> <detail folder> <map folder> [cover folder] [--level8-tiles selected.csv]
+              Put a bake's distant colour and detail into the map folder as its colour pack (with
+              the cover folder's cover_colours.png) and its detail pack, next to heights, cover and
+              water. A detail folder already in the map folder is left in place. With
+              --level8-tiles, keep all detail through level 7 and the listed level 8 tiles.
+
+          terrain splitcolour <map folder>...
+              Split an old joined colour pack (.tnsg, from releases before the split) into the
+              colour and detail packs the game reads. The joined pack is kept as colour.joined.
 
           terrain authored <surface recipe.json> <palette.json> [--output folder] [--threads N]
               Bake a separate surface-authored pack from historical land cover and an artist's palette.
@@ -271,26 +276,22 @@ public static class Program
                     if (listAt >= 0 && (string.IsNullOrWhiteSpace(level8Tiles) || level8Tiles.StartsWith("--", StringComparison.Ordinal)))
                         throw new ArgumentException("--level8-tiles needs the path to selected.csv.");
                     string[] folders = args.Where((arg, i) => i > 0 && i != listAt + 1 && !arg.StartsWith("--", StringComparison.Ordinal)).ToArray();
-                    if (folders.Length < 3) throw new ArgumentException("colourpack needs a colour folder, a detail folder and an output folder.");
+                    if (folders.Length < 3) throw new ArgumentException("colourpack needs a surface folder, a detail folder and a map folder.");
                     return ColourPack.Run(folders[0], folders[1], folders[2], folders.Length > 3 ? folders[3] : null, level8Tiles);
                 }
+                case "splitcolour":
+                    if (positional.Count < 1) throw new ArgumentException("splitcolour needs one or more map folders.");
+                    return JoinedColourPack.Run(positional);
                 case "index":
                 {
                     // terrain index <pack folder>...: write each pack's tiles.idx (PackIndex).
                     if (positional.Count < 1) throw new ArgumentException("index needs one or more pack folders.");
-                    string[] kinds = { HeightTile.FileExtension, SurfaceTile.CoverExtension, SurfaceTile.ColourExtension, SurfaceTile.WaterExtension, SurfaceTile.DetailExtension, ColourPackTile.Extension };
+                    string[] kinds = { HeightTile.FileExtension, SurfaceTile.CoverExtension, SurfaceTile.ColourExtension, SurfaceTile.WaterExtension, SurfaceTile.DetailExtension };
                     foreach (string pack in positional)
                     {
                         string extension = kinds.FirstOrDefault(e => PackIndex.Scan(pack, e).Any())
                             ?? throw new InvalidDataException($"{pack} holds no tiles.");
                         Console.WriteLine($"{pack}: {PackIndex.Write(pack, extension)} {extension} tiles listed in {PackIndex.FileName}");
-                        if (extension != ColourPackTile.Extension) continue;
-
-                        // A colour pack also lists the tiles holding each half.
-                        var tiles = PackIndex.Scan(pack, extension).Select(id => (id, flags: ColourPackTile.FlagsOf(Path.Combine(pack, id.PathWith(extension))))).ToList();
-                        int colour = PackIndex.Write(pack, extension, tiles.Where(t => (t.flags & ColourPackTile.HasColour) != 0).Select(t => t.id).ToList(), ColourPackTile.ColourIndex);
-                        int pattern = PackIndex.Write(pack, extension, tiles.Where(t => (t.flags & ColourPackTile.HasPattern) != 0).Select(t => t.id).ToList(), ColourPackTile.PatternIndex);
-                        Console.WriteLine($"  {colour} with colour ({ColourPackTile.ColourIndex}), {pattern} with pattern ({ColourPackTile.PatternIndex})");
                     }
 
                     return 0;
