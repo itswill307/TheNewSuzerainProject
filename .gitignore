@@ -5,7 +5,9 @@
 **/heightmap/
 **/terrain/
 modis_lc_type1_texture_array.asset
-**/.claude/skills/
+# Personal agent skills stay local; project skills live in .agents/skills (linked into .claude/skills).
+**/.claude/skills/*
+!/.claude/skills/trace-pre-dam-rivers
 
 # Local terrain downloads, generated inputs, and bake output.
 /terrain-sources/

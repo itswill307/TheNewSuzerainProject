@@ -1,0 +1,29 @@
+---
+name: trace-pre-dam-rivers
+description: Research historical reservoir footprints and restore pre-dam rivers in The New Suzerain's 1946 terrain. Use for archives and commercial reuse checks, tracing old water from maps or imagery, or integrating and verifying a reservoir correction.
+---
+
+# Trace pre-dam rivers
+
+Work from the project root containing `tns-godot`, `terrain-sources`, `terrain-derived`, and `terrain-bakes`. For research and review, use `tns-godot/tools/terrain/research_1946/BRIEF.md` and `CHECKER_RUBRIC.md` in the same directory. Read the relevant region recipe and the pre-dam section of `tns-godot/tools/terrain/research_1946/STATUS.md` before acquiring data. The bake workflow is in `tns-godot/docs/terrain_generation_workflow.md`.
+
+## Research and source
+
+- Find the date water actually began filling each part of the valley. A completion or full-pool date can be years later. For modern footprint comparisons, use the connected 2021 water measured in the bake log. The recipe's `areaKm2` is a reference figure, usually the design pool.
+- Match each reach to evidence. Search Landsat for valleys still dry when imaging began in 1972, declassified imagery for earlier closures, and topographic sheets or aerial photographs for older dams. Later imagery can help where drawdown or a breach exposed the original channels. Check each frame or sheet for actual coverage, water stage, and legibility. A partial trace can be useful.
+- Use public-domain material or a source that permits free commercial use, modification, and distribution of the output in the game. Attribution-only licenses are acceptable. Verify the terms for the exact sheet, edition, image, or mosaic. Check a map's marginal credits for reprints and third-party rights. An archive download or a related series' license alone does not establish reuse rights. Record the catalog URL, date, license evidence, required credit, and any remaining limitation. Keep unverified material out of the traced production mask.
+- Save the source files actually used in `terrain-sources/predam/<reservoir>/`. Keep control points, working rasters, authored geometry, and enough extraction settings to reproduce the mask in `terrain-derived/predam/<reservoir>/` or a named working directory alongside it. These data directories are outside Git.
+
+## Georeference and trace
+
+- Run tools from `tns-godot/tools/terrain`. Read the docstring of the script relevant to the source. `predam/fetch_imagery.py` prepares satellite bands, and `predam/trace_water.py` supports `local` for Landsat MSS, `mndwi` for green/SWIR imagery, and `mask` for prebuilt masks. Use `predam/corona.py` for CORONA preview, georeferencing, warping, and evidence-guided routing. `predam/map_water.py` handles AMS N501 scans, and `predam/imw_georef.py` handles standard 1:1,000,000 IMW sheets. Use a custom georeference or digitization when the sheet projection, symbology, or channel detail calls for it.
+- For small-scale map sheets where river lines blur into labels, grid lines or symbols, extract map water by colour, then route from the dam to every mapped river that crosses into the flooded zone along cheap map-water cost, keeping branches that run far enough inside it. This keeps the channel continuous. Bratsk's version (multi-sheet mosaic, stippled-fill class, per-river widths) is in `terrain-derived/predam/bratsk_maps/code/oldriver.py`; Kariba's digitization is `terrain-derived/predam/kariba_maps/build_kariba.py`.
+- Check alignment against the graticule and independent features that survived flooding. Inspect the river at the dam, at tributary junctions, and across source seams. Keep grid lines, labels, shadows, and clouds out of the extraction. Preserve mapped bends, islands, branches, and widths supported by the source. If the map depicts a single line, document the inferred width and its basis.
+- Deliver `terrain-derived/predam/<reservoir>_oldwater.tif` as a byte GeoTIFF on the project grid in EPSG:4326, 750 cells per degree aligned to the world grid. Use `1` for water, `2` for marsh, `0` for confidently dry land, and `255` nodata where evidence is missing. The bake replaces the estimated channel with `0`, `1`, or `2` where the mask has data and keeps the estimated channel at nodata. Mask clouded or unobserved reaches to nodata before integrating.
+
+## Integrate and verify
+
+- Add `oldWater` to the reservoir's region JSON under `tns-godot/tools/terrain/recipes/era_1946/`. Resolve the path relative to the main `recipes/era_1946.json` file. Preserve adjacent dams and natural lakes when checking connected modern water. Use the existing region box unless evidence warrants a change. If the DEM misses the bed in a narrow gorge, a documented historical river elevation at the dam can anchor the existing carve via `oldRiverLevelM`.
+- Run `terrain eracheck recipes/era_1946.json` and `terrain era recipes/era_1946.json --region w,s,e,n` with the region enclosing the affected footprint. `era --changed` notices recipe text changes only, so after replacing an `oldWater` file under the same name, use `--region`. Review the connected footprint, traced coverage, water area left as river, and valley height messages. Check mapped versus estimated stretches, channel continuity, islands, and the joins at reservoir ends. Inspect an overlay on the source and a 2021 versus 1946 comparison.
+- Finish the incremental height `bake --changed`, `surface --changed`, and `colourpack` updates for the 1946 map. Use the project docs and previous successful bake commands for the applicable recipes and paths. Save the comparison in `terrain-derived/era_1946_qa/`.
+- Record the exact sources and attribution in `tns-godot/CREDITS.md`. Record dates, method, alignment, footprint and trace coverage, inferred features, fallback stretches, and any unresolved issues in `tns-godot/tools/terrain/research_1946/STATUS.md`. Report what reached the bake based on the logs.
